@@ -14,6 +14,16 @@ Modifications par rapport à l'original :
 - **Réglages des sons** : couper le son des touches, couper les signaux sonores, couper la relecture de la note après l'enregistrement, et régler le volume (5 niveaux).
 - Quelques corrections d'affichage (textes qui se chevauchaient).
 
+## 📚 Fonction à venir : une liseuse de livres
+
+Une liseuse est en préparation. L'écran e-paper s'y prête bien : il ne consomme rien quand il affiche une page et se lit comme du papier. Elle fonctionne déjà sur ma carte et sera publiée ici après des tests avec de vrais livres.
+
+- Un bouton **« Livres »** sur l'accueil ouvre une bibliothèque : les fichiers **EPUB** et **TXT** du dossier `Livres` de la carte SD, avec le pourcentage lu de chaque livre.
+- **HAUT / BAS** pour tourner les pages, un menu pour choisir la **taille du texte** (normale ou grande) ou revenir au début.
+- La **page où l'on s'est arrêté** est gardée en mémoire, même après un redémarrage.
+- Pour ajouter des livres : Réglages → Activer l'OTG, la carte SD apparaît comme une clé USB sur l'ordinateur.
+- Seuls les livres **sans DRM** peuvent être lus, par exemple ceux du Projet Gutenberg ou d'« Ebooks libres et gratuits ».
+
 Matériel : [Waveshare ESP32-S3-ePaper-3.97](https://docs.waveshare.com/ESP32-S3-ePaper-3.97), avec une carte microSD (32 Go en FAT32 testée). Compilation avec ESP-IDF v5.5.
 
 Une clé API Gemini personnelle est nécessaire. Elle se saisit sur l'appareil via le portail web (Réglages → Point d'accès) et n'est jamais incluse dans ce dépôt.
