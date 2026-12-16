@@ -19,6 +19,7 @@ enum class NavigationScope : uint8_t {
     kFollowUp,
     kDetails,
     kOnboarding,
+    kReader,
 };
 
 enum class NavigationItemSection : uint8_t {
@@ -35,6 +36,7 @@ enum class NavigationItemSection : uint8_t {
     kFollowUpPageTimelineGroups,
     kDetailsPageControls,
     kOnboardingPageControls,
+    kReaderLibraryList,
 };
 
 enum class NavigationItemRole : uint8_t {
@@ -80,6 +82,7 @@ enum class NavigationItemRole : uint8_t {
     kOnboardingPageClose,
     kOnboardingPagePrev,
     kOnboardingPageNext,
+    kReaderBook,
 };
 
 struct NavigationItemDescriptor {
@@ -111,6 +114,8 @@ NavigationModel BuildFollowUpPageNavigationModel(int timeline_group_count);
 // have no transcript yet); when false the page has just the Back button.
 NavigationModel BuildDetailsPageNavigationModel(bool with_transcribe = false);
 NavigationModel BuildOnboardingPageNavigationModel();
+// E-reader library: one item per visible book row, then the footer.
+NavigationModel BuildReaderLibraryNavigationModel(int book_count);
 
 }  // namespace page_navigation
 

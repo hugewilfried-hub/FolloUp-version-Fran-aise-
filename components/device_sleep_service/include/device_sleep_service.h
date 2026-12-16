@@ -91,6 +91,9 @@ bool NotifyNoMotionStarted();
 void NotifyUserActivity(ActivitySource source = ActivitySource::kInteraction);
 bool NotifyLightSleepWake(TransitionReason reason = TransitionReason::kInteraction);
 void NotifyMotionDetected();
+// Puts the device to sleep now (display sleep, then light sleep), as asked from the power
+// menu. Returns ESP_ERR_INVALID_STATE when a blocker (recording, storage write...) forbids it.
+esp_err_t RequestSleepNow();
 
 const char* StageName(Stage stage);
 const char* ActionName(Action action);

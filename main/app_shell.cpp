@@ -34,6 +34,8 @@
 #include "recording_session_service.h"
 #include "recording_service.h"
 #include "sdkconfig.h"
+#include "power_menu_runtime.h"
+#include "reader_page_runtime.h"
 #include "sound_preferences.h"
 #include "settings_page_runtime.h"
 #include "details_page_runtime.h"
@@ -265,6 +267,25 @@ esp_err_t ShowVibeCheckScreen(display_service::RefreshMode refresh_mode)
 }
 
 void HandleSummaryEvent(const summary_service::Event& event, void* context);
+
+esp_err_t ShowReaderScreen(display_service::RefreshMode refresh_mode)
+{
+    SyncStatusBarState("show_reader_screen");
+    page_input_runtime::ResetFocusForScreen(display_service::ScreenId::kReader);
+    footer_runtime::SetLayoutState(FooterLayoutForScreen(display_service::ScreenId::kReader));
+    footer_runtime::SetProjectionState(
+        page_input_runtime::BuildFooterProjectionForScreen(display_service::ScreenId::kReader));
+    const esp_err_t footer_err = footer_runtime::UpdateDisplayState();
+    if (footer_err != ESP_OK && footer_err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(kTag, "Footer sync before reader screen failed: %s", esp_err_to_name(footer_err));
+    }
+    const esp_err_t page_err = reader_page_runtime::UpdateDisplayState();
+    if (page_err != ESP_OK && page_err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(kTag, "Reader page sync before show failed: %s", esp_err_to_name(page_err));
+    }
+    return display_service::SetCurrentScreen(display_service::ScreenId::kReader, refresh_mode,
+                                             "show_reader_screen");
+}
 
 esp_err_t ShowSummarizeScreen(display_service::RefreshMode refresh_mode)
 {
@@ -699,6 +720,13 @@ bool HandleDashboardMenuItem(int menu_index, void*)
         const esp_err_t err = ShowTodosScreen(display_service::RefreshMode::kFull);
         if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
             ESP_LOGW(kTag, "Show todos screen failed: %s", esp_err_to_name(err));
+        }
+        return true;
+    }
+    if (menu_index == static_cast<int>(epaper_ui::DashboardMenuItem::kBooks)) {
+        const esp_err_t err = ShowReaderScreen(display_service::RefreshMode::kFull);
+        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+            ESP_LOGW(kTag, "Show reader screen failed: %s", esp_err_to_name(err));
         }
         return true;
     }
@@ -1232,27 +1260,109 @@ void HandleWifiEvent(const wifi_service::Event& event, void*)
     (void)SyncWifiPageState(true);
 }
 
+// Routes a select-modal result to the menu that opened it. A negative index means the menu
+// was closed without a choice: each owner then just forgets it. Returns false when no page
+// menu claimed it (the post-recording tag menu, which only takes a real choice).
+bool DispatchSelectModalSelection(int selected_index, bool allow_tag_fallback)
+{
+    const power_menu_runtime::Selection power_selection =
+        power_menu_runtime::HandleSelection(selected_index);
+    if (power_selection == power_menu_runtime::Selection::kShutdown) {
+        if (s_shutdown_task != nullptr) {
+            overlay_runtime::SetShutdownRequestInProgress(true);
+            xTaskNotifyGive(s_shutdown_task);
+        }
+        return true;
+    }
+    if (power_selection == power_menu_runtime::Selection::kHandled) {
+        return true;  // sleep / restart are scheduled by the power menu itself
+    }
+    if (reader_page_runtime::HandleMenuSelection(selected_index) ||
+        notes_page_runtime::HandleItemActionSelection(selected_index) ||
+        todos_page_runtime::HandleItemActionSelection(selected_index) ||
+        follow_up_page_runtime::HandleItemActionSelection(selected_index) ||
+        time_page_runtime::HandleSelectModalSubmit(selected_index)) {
+        return true;
+    }
+    if (allow_tag_fallback) {
+        (void)recording_session_service::SubmitTagSelection(selected_index);
+        return true;
+    }
+    return false;
+}
+
+// Short BOOT press = Back: close the open menu or keyboard, else leave the entered list /
+// selection / book, else return to the page that opened Details, else go home.
+void HandleBackButton()
+{
+    if (lock_screen_runtime::IsActive() || overlay_runtime::IsShutdownPending() ||
+        overlay_runtime::IsStorageModalVisible()) {
+        return;
+    }
+    if (overlay_runtime::IsSelectModalVisible()) {
+        if (DispatchSelectModalSelection(-1, false)) {
+            (void)overlay_runtime::DismissSelectModal();
+            PlayFeedback(feedback_service::FeedbackEvent::kButtonClick);
+        }
+        return;
+    }
+    if (overlay_runtime::IsKeyboardVisible()) {
+        (void)overlay_runtime::DismissKeyboard();
+        PlayFeedback(feedback_service::FeedbackEvent::kButtonClick);
+        return;
+    }
+    if (overlay_runtime::IsStickyNoteVisible()) {
+        (void)overlay_runtime::DismissStickyNotes();
+        PlayFeedback(feedback_service::FeedbackEvent::kButtonClick);
+        return;
+    }
+
+    const display_service::ScreenId screen = display_service::GetCurrentScreen();
+    if (screen == display_service::ScreenId::kHome ||
+        screen == display_service::ScreenId::kOnboarding ||
+        screen == display_service::ScreenId::kLockScreen) {
+        return;
+    }
+    // Same as holding DOWN: leaves an entered list, a selection, or the open book.
+    button_service::ButtonEventInfo exit_event = {};
+    exit_event.button = button_service::ButtonId::kDown;
+    exit_event.event = button_service::ButtonEvent::kLongPressStart;
+    const page_input_runtime::ButtonResult exit_result =
+        page_input_runtime::HandleButtonEventForCurrentScreen(exit_event);
+    if (exit_result.handled) {
+        PlayInteractionFeedback(exit_result.interaction_result);
+        return;
+    }
+    if (screen == display_service::ScreenId::kDetails) {
+        details_page_runtime::RequestBack();
+        HandleDetailsBackIfRequested();
+        return;
+    }
+    PlayInteractionFeedback(HandleFooterActivate(footer_runtime::FooterFocusItem::kHome, nullptr));
+}
+
 void HandleDispatchedButtonEvent(const button_service::ButtonEventInfo& event)
 {
     ESP_LOGI(kTag, "Button intent: button=%s event=%s pressed_ms=%lu",
              ButtonIdName(event.button), ButtonEventName(event.event),
              static_cast<unsigned long>(event.pressed_ms));
 
+    if (event.button == button_service::ButtonId::kAction &&
+        event.event == button_service::ButtonEvent::kSingleClick) {
+        if (device_sleep_runtime::ConsumeWakeOnlyPowerButtonEvent(event)) {
+            return;
+        }
+        device_sleep_runtime::NotifyUserActivity();
+        HandleBackButton();
+        FlushOverlayFeedback();
+        return;
+    }
+
     const app_interaction::InputResult overlay_result =
         input_focus_runtime::HandleButtonEvent(event);
     PlayInteractionFeedback(overlay_result);
     if (overlay_result.select_modal_submitted) {
-        if (!notes_page_runtime::HandleItemActionSelection(
-                overlay_result.select_modal_selected_index) &&
-            !todos_page_runtime::HandleItemActionSelection(
-                overlay_result.select_modal_selected_index) &&
-            !follow_up_page_runtime::HandleItemActionSelection(
-                overlay_result.select_modal_selected_index) &&
-            !time_page_runtime::HandleSelectModalSubmit(
-                overlay_result.select_modal_selected_index)) {
-            (void)recording_session_service::SubmitTagSelection(
-                overlay_result.select_modal_selected_index);
-        }
+        (void)DispatchSelectModalSelection(overlay_result.select_modal_selected_index, true);
         ShowDetailsScreenIfRequested();
     }
     if (overlay_result.request_format_sd_card) {
@@ -1392,10 +1502,11 @@ void HandlePowerKeyPress(power_key_runtime::Press press, void*)
             return;
         }
 
-        const esp_err_t err = overlay_runtime::ShowShutdownModal();
+        // Long press: power menu (sleep now, restart, shut down).
+        const esp_err_t err = power_menu_runtime::ShowMenu();
         FlushOverlayFeedback();
         if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-            ESP_LOGW(kTag, "Show shutdown modal failed: %s", esp_err_to_name(err));
+            ESP_LOGW(kTag, "Show power menu failed: %s", esp_err_to_name(err));
         }
         return;
     }
@@ -1408,6 +1519,8 @@ void HandlePowerKeyPress(power_key_runtime::Press press, void*)
     // Clear any overlay that captures input first, so unlocking never lands the user back
     // in a keyboard or select list whose context is long gone.
     (void)overlay_runtime::DismissSelectModal();
+    power_menu_runtime::ForgetMenu();
+    reader_page_runtime::ForgetMenu();
     (void)overlay_runtime::DismissKeyboard();
 
     const bool was_active = lock_screen_runtime::IsActive();
