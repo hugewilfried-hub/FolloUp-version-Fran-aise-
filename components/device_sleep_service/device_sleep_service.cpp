@@ -468,6 +468,48 @@ void NotifyMotionDetected()
     NotifyUserActivity(ActivitySource::kMotion);
 }
 
+esp_err_t RequestSleepNow()
+{
+    const int64_t now_us = esp_timer_get_time();
+    const BlockerReason blocker_reason = QueryBlocker();
+    Snapshot display_snapshot = {};
+    Snapshot light_snapshot = {};
+    bool display_step = false;
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        if (!s_initialized) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        EnsureActivityTimestampLocked(now_us);
+        UpdateBlockerLocked(blocker_reason, now_us);
+        if (s_blocker_reason != BlockerReason::kNone) {
+            ESP_LOGI(kTag, "Sleep now refused: %s", BlockerReasonName(s_blocker_reason));
+            return ESP_ERR_INVALID_STATE;
+        }
+        if (s_stage == Stage::kAwake) {
+            display_step = TransitionToLocked(Stage::kDisplaySleeping, Action::kEnterDisplaySleep,
+                                              TransitionReason::kInteraction, now_us);
+            display_snapshot = BuildSnapshotLocked(now_us);
+        }
+        // Straight on to light sleep: waiting for the inactivity timeout would let a small
+        // movement of the device wake the screen again.
+        s_inactivity_armed = true;
+        s_inactivity_started_us = now_us;
+        if (!TransitionToLocked(Stage::kLightSleeping, Action::kEnterLightSleep,
+                                TransitionReason::kInteraction, now_us)) {
+            return ESP_OK;
+        }
+        light_snapshot = BuildSnapshotLocked(now_us);
+    }
+    ESP_LOGI(kTag, "Sleep now requested");
+    if (display_step) {
+        DispatchEvent(Action::kEnterDisplaySleep, TransitionReason::kInteraction,
+                      display_snapshot);
+    }
+    DispatchEvent(Action::kEnterLightSleep, TransitionReason::kInteraction, light_snapshot);
+    return ESP_OK;
+}
+
 const char* StageName(Stage stage)
 {
     switch (stage) {

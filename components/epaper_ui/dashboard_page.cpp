@@ -11,12 +11,16 @@ namespace {
 
 constexpr int kMargin = design::spacing::k16;
 constexpr int kContentTopGap = design::spacing::k32;
-constexpr int kWelcomeMiddleGap = design::spacing::k48;
+constexpr int kWelcomeMiddleGap = design::spacing::k32;
 constexpr int kMiddleMenuGap = design::spacing::k8;
-constexpr auto kProgressLabelRole = design::TypographyRole::kLabelSmallBlack;
+// The task progress bar is drawn larger than the default (easier to read at a glance).
+constexpr auto kProgressLabelRole = design::TypographyRole::kLabelMediumBlack;
+constexpr auto kProgressStatusRole = design::TypographyRole::kLabelMedium;
+constexpr int kProgressBarHeight = 22;
+constexpr int kProgressBorder = 2;
 
 constexpr std::array<const char*, kDashboardMenuItemCount> kMenuLabels = {
-    "À suivre", "Résumer", "Tri des idées", "Notes", "Tâches",
+    "À suivre", "Résumer", "Tri des idées", "Notes", "Tâches", "Livres",
 };
 
 int PageWidth(int portrait_width)
@@ -42,6 +46,10 @@ ProgressBarStyle ProgressStyle(int width)
 {
     ProgressBarStyle style = {};
     style.label_role = kProgressLabelRole;
+    style.status_role = kProgressStatusRole;
+    style.bar_height = kProgressBarHeight;
+    style.border_thickness = kProgressBorder;
+    style.meta_gap = design::spacing::k8;
     style.width = width;
     return style;
 }
@@ -57,7 +65,8 @@ MenuContainerStyle MenuStyle(int width)
     style.direction = MenuContainerDirection::kVertical;
     style.sizing = MenuContainerSizing::kFixedItemExtent;
     style.width = width;
-    style.item_height = design::menu_item::kHeight;
+    // Six rows: a little shorter than the default 72 px so the menu keeps its old height.
+    style.item_height = 60;
     style.item_gap = 0;
     return style;
 }

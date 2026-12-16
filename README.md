@@ -14,15 +14,36 @@ Modifications par rapport à l'original :
 - **Réglages des sons** : couper le son des touches, couper les signaux sonores, couper la relecture de la note après l'enregistrement, et régler le volume (5 niveaux).
 - Quelques corrections d'affichage (textes qui se chevauchaient).
 
-## 📚 Fonction à venir : une liseuse de livres
+## 📚 Liseuse de livres
 
-Une liseuse est en préparation. L'écran e-paper s'y prête bien : il ne consomme rien quand il affiche une page et se lit comme du papier. Elle fonctionne déjà sur ma carte et sera publiée ici après des tests avec de vrais livres.
+L'écran e-paper s'y prête bien : il ne consomme rien quand il affiche une page et se lit comme du papier.
 
-- Un bouton **« Livres »** sur l'accueil ouvre une bibliothèque : les fichiers **EPUB** et **TXT** du dossier `Livres` de la carte SD, avec le pourcentage lu de chaque livre.
-- **HAUT / BAS** pour tourner les pages, un menu pour choisir la **taille du texte** (normale ou grande) ou revenir au début.
+- Un bouton **« Livres »** sur l'accueil ouvre une bibliothèque : les fichiers **EPUB** et **TXT** du dossier `Livres` de la carte SD, avec le pourcentage lu de chaque livre (« Lu » quand il est terminé).
+- **HAUT / BAS** pour tourner les pages, **FN** pour le menu de lecture : taille du texte (normale ou grande), revenir au début, bibliothèque, supprimer le livre.
+- **Appui long sur FN** sur un livre de la liste : reprendre, reprendre depuis le début, marquer comme lu ou non lu, supprimer, ou sélectionner plusieurs livres pour les supprimer d'un coup.
 - La **page où l'on s'est arrêté** est gardée en mémoire, même après un redémarrage.
 - Pour ajouter des livres : Réglages → Activer l'OTG, la carte SD apparaît comme une clé USB sur l'ordinateur.
 - Seuls les livres **sans DRM** peuvent être lus, par exemple ceux du Projet Gutenberg ou d'« Ebooks libres et gratuits ».
+
+## Autres nouveautés
+
+- **Sélection multiple** dans Notes (notes et idées) et Tâches : dans le menu d'un élément, « Sélectionner plusieurs », puis FN pour cocher et appui long sur FN pour marquer terminées, convertir en tâches ou supprimer (avec confirmation).
+- **Menu Alimentation** : un appui long sur PWR propose de mettre en veille, redémarrer ou éteindre.
+- **Barre de progression des tâches** plus grande sur l'accueil.
+
+## Commandes de cette version
+
+| Commande | Action |
+| --- | --- |
+| Bascule haut / bas | Déplacer la sélection ; tourner les pages dans un livre |
+| Bascule bas, maintenue | Sortir d'une liste, d'une sélection ou d'un livre |
+| Bascule centre (FN), appui court | Valider |
+| FN, appui long | Menu d'un livre, ou actions sur la sélection |
+| BOOT, appui court | **Retour** (ferme le menu, sort de la liste, sinon accueil) |
+| BOOT, maintenu | Enregistrer : l'enregistrement s'arrête au relâchement |
+| PWR, appui court | Verrouiller ou déverrouiller l'écran |
+| PWR, maintenu ~1 s | Menu Alimentation : veille, redémarrer, éteindre |
+| PWR, maintenu 6 s | Coupure matérielle |
 
 Matériel : [Waveshare ESP32-S3-ePaper-3.97](https://docs.waveshare.com/ESP32-S3-ePaper-3.97), avec une carte microSD (32 Go en FAT32 testée). Compilation avec ESP-IDF v5.5.
 

@@ -7,6 +7,7 @@
 #include "epaper_ui/todos_page.h"
 #include "page_navigation/navigation_model.h"
 #include "page_navigation/roving_focus.h"
+#include "batch_selection.h"
 #include "recording_archive_service.h"
 
 // Owns the Todos timeline's data + two-level focus (same model as Notes): the top level roves date
@@ -57,6 +58,9 @@ public:
     const page_navigation::NavigationModel& navigation_model() const { return navigation_model_; }
     const page_navigation::RovingFocus& focus() const { return focus_; }
 
+    BatchSelection& batch() { return batch_; }
+    const BatchSelection& batch() const { return batch_; }
+
 private:
     void BuildGroups(const std::vector<recording_archive_service::RecordingEntry>& recordings);
     void UpdateSelectedRecordingId();
@@ -72,6 +76,7 @@ private:
     int active_group_index_ = -1;
     int visible_group_index_ = -1;
     std::string selected_recording_id_ = {};
+    BatchSelection batch_ = {};
 };
 
 #endif  // TODOS_PAGE_COORDINATOR_H_

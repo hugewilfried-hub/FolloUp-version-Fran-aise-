@@ -1,5 +1,6 @@
 #include "todos_page_coordinator.h"
 
+#include <set>
 #include <algorithm>
 
 #include "project_assets.h"
@@ -121,6 +122,15 @@ void TodosPageCoordinator::RefreshFromArchive(const std::vector<RecordingEntry>&
     item_list_active_ = false;
     active_group_index_ = -1;
     BuildGroups(recordings);
+    if (batch_.active()) {
+        std::set<std::string> existing;
+        for (const TimelineGroup& group : timeline_groups_) {
+            for (const TimelineEntry& entry : group.entries) {
+                existing.insert(entry.recording_id);
+            }
+        }
+        batch_.Retain(existing);
+    }
     navigation_model_ = page_navigation::BuildTodosPageNavigationModel(TimelineGroupCount());
     focus_.Configure(navigation_model_.item_count, 0);
     item_focus_.Configure(0, 0);
@@ -352,7 +362,7 @@ bool TodosPageCoordinator::IsRoleFocused(page_navigation::NavigationItemRole rol
 epaper_ui::TodosPageState TodosPageCoordinator::BuildState() const
 {
     epaper_ui::TodosPageState state = {};
-    state.title_text = "Tâches";
+    state.title_text = batch_.active() ? batch_.Title() : "Tâches";
     state.navigation_focus_index = focus_.index();
 
     epaper_ui::TimelineListState timeline = {};
@@ -370,6 +380,7 @@ epaper_ui::TodosPageState TodosPageCoordinator::BuildState() const
         group_state.items.reserve(group.entries.size());
         for (const TimelineEntry& entry : group.entries) {
             group_state.items.push_back(entry.item);
+            batch_.Decorate(entry.recording_id, &group_state.items.back());
         }
         timeline.groups.push_back(std::move(group_state));
     }

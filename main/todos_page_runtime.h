@@ -34,6 +34,14 @@ bool ExitActiveControl();
 // Open the item-actions modal for the currently selected todo (View details / Follow up /
 // Complete / Delete / Close). Returns true if it was shown.
 bool ShowItemActionsModal();
+// Multi-selection ("Sélectionner plusieurs" in the item menu). While it is active a FN click
+// on a row toggles it, a long FN press opens ShowBatchMenu(), and holding DOWN at the top
+// level leaves it.
+bool IsBatchActive();
+bool ShowBatchMenu();
+bool ToggleBatchItem();
+void EndBatch();
+bool HandleBatchSelection(int selected_index);
 // Dispatch the item-actions modal selection. Returns true if an item-actions modal was pending
 // (so the shared submit chain in app_shell stops here).
 bool HandleItemActionSelection(int selected_index);

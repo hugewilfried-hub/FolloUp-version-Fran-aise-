@@ -27,6 +27,7 @@ enum class ItemAction : uint8_t {
     kFollowUp,
     kComplete,
     kDelete,
+    kSelectMany,
     kClose,
 };
 
@@ -48,6 +49,12 @@ int32_t s_interaction_generation = 1;
 bool s_item_actions_pending = false;
 SelectedEntrySnapshot s_item_actions_entry = {};
 std::vector<ItemAction> s_item_actions = {};
+
+// Multi-selection: the batch-actions menu (long press on FN) and its delete confirmation.
+enum class BatchAction : uint8_t { kComplete, kUncomplete, kDelete, kClearAll, kQuit };
+bool s_batch_menu_pending = false;
+bool s_batch_confirm_pending = false;
+std::vector<std::string> s_batch_ids = {};
 std::string s_pending_view_details_id = {};
 
 void AdvanceInteractionGenerationLocked()
@@ -243,6 +250,10 @@ bool ExitActiveControl()
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         exited = s_coordinator.ExitItemList();
+        if (!exited && s_coordinator.batch().active()) {
+            s_coordinator.batch().End();
+            exited = true;
+        }
     }
     if (exited) {
         (void)UpdateDisplayStateAndRequestRefresh(display_service::RefreshMode::kPartial);
@@ -269,8 +280,157 @@ void SetEntryChecked(const std::string& recording_id, bool checked)
     (void)UpdateDisplayStateAndRequestRefresh(display_service::RefreshMode::kPartial);
 }
 
+bool ToggleBatchItem()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        if (!s_coordinator.batch().active()) {
+            return false;
+        }
+        const auto* entry = s_coordinator.SelectedEntry();
+        if (entry == nullptr) {
+            return true;
+        }
+        (void)s_coordinator.batch().Toggle(entry->recording_id);
+    }
+    (void)UpdateDisplayStateAndRequestRefresh(display_service::RefreshRequest{
+        .refresh_mode = display_service::RefreshMode::kPartial,
+        .scope = display_service::RefreshScope::kRegion,
+    });
+    return true;
+}
+
+void EndBatch()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_coordinator.batch().End();
+    }
+    (void)UpdateDisplayStateAndRequestRefresh(display_service::RefreshMode::kPartial);
+}
+
+bool IsBatchActive()
+{
+    std::lock_guard<std::mutex> lock(s_mutex);
+    return s_coordinator.batch().active();
+}
+
+bool ShowBatchMenu()
+{
+    epaper_ui::SelectModalState modal = {};
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        if (!s_coordinator.batch().active()) {
+            return false;
+        }
+        const int n = s_coordinator.batch().count();
+        modal.title_text = s_coordinator.batch().Title();
+        if (n > 0) {
+        modal.items.push_back({"Marquer terminées"});
+        modal.items.push_back({"Marquer non terminées"});
+        modal.items.push_back({"Supprimer"});
+        }
+        modal.items.push_back({"Tout désélectionner"});
+        modal.items.push_back({"Quitter la sélection"});
+        modal.selected_index = 0;
+        s_batch_menu_pending = true;
+    }
+    if (overlay_runtime::ShowSelectModal(modal) != ESP_OK) {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_batch_menu_pending = false;
+        return false;
+    }
+    return true;
+}
+
+bool HandleBatchSelection(int selected_index)
+{
+    bool confirm = false;
+    bool menu = false;
+    std::vector<std::string> ids;
+    int count = 0;
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        confirm = s_batch_confirm_pending;
+        menu = s_batch_menu_pending;
+        s_batch_confirm_pending = false;
+        s_batch_menu_pending = false;
+        if (!confirm && !menu) {
+            return false;
+        }
+        ids = confirm ? s_batch_ids : s_coordinator.batch().ids();
+        count = s_coordinator.batch().count();
+    }
+    if (confirm) {
+        if (selected_index == 1) {
+            for (const std::string& id : ids) {
+                (void)recording_archive_service::DeleteRecording(id);
+            }
+            EndBatch();
+        }
+        return true;
+    }
+
+    // Rows of the batch menu: the actions (only with a selection), then the two fixed rows.
+    std::vector<BatchAction> rows;
+    if (count > 0) {
+        rows = {BatchAction::kComplete, BatchAction::kUncomplete, BatchAction::kDelete};
+    }
+    rows.push_back(BatchAction::kClearAll);
+    rows.push_back(BatchAction::kQuit);
+    if (selected_index < 0 || selected_index >= static_cast<int>(rows.size())) {
+        return true;
+    }
+    const BatchAction action = rows[static_cast<size_t>(selected_index)];
+    switch (action) {
+        case BatchAction::kComplete:
+        case BatchAction::kUncomplete: {
+            const bool done = action == BatchAction::kComplete;
+            for (const std::string& id : ids) {
+                (void)recording_archive_service::MarkRecordingCompleted(id, done);
+            }
+            EndBatch();
+            break;
+        }
+        case BatchAction::kDelete: {
+            epaper_ui::SelectModalState modal = {};
+            modal.title_text = "Supprimer " + std::to_string(ids.size()) +
+                               (ids.size() == 1 ? " tâche ?" : " tâches ?");
+            modal.items.push_back({"Non, garder"});
+            modal.items.push_back({"Oui, supprimer"});
+            modal.selected_index = 0;
+            {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                s_batch_ids = ids;
+                s_batch_confirm_pending = true;
+            }
+            if (overlay_runtime::ShowSelectModal(modal) != ESP_OK) {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                s_batch_confirm_pending = false;
+            }
+            break;
+        }
+        case BatchAction::kClearAll: {
+            {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                s_coordinator.batch().Clear();
+            }
+            (void)UpdateDisplayStateAndRequestRefresh(display_service::RefreshMode::kPartial);
+            break;
+        }
+        case BatchAction::kQuit:
+        default:
+            EndBatch();
+            break;
+    }
+    return true;
+}
+
 bool ShowItemActionsModal()
 {
+    if (ToggleBatchItem()) {
+        return true;
+    }
     epaper_ui::SelectModalState modal = {};
     {
         std::lock_guard<std::mutex> lock(s_mutex);
@@ -302,6 +462,8 @@ bool ShowItemActionsModal()
         s_item_actions.push_back(ItemAction::kComplete);
         modal.items.push_back({"Supprimer"});
         s_item_actions.push_back(ItemAction::kDelete);
+        modal.items.push_back({"Sélectionner plusieurs"});
+        s_item_actions.push_back(ItemAction::kSelectMany);
         modal.items.push_back({"Fermer"});
         s_item_actions.push_back(ItemAction::kClose);
         modal.selected_index = 0;
@@ -319,6 +481,9 @@ bool ShowItemActionsModal()
 
 bool HandleItemActionSelection(int selected_index)
 {
+    if (HandleBatchSelection(selected_index)) {
+        return true;
+    }
     ItemAction action = ItemAction::kClose;
     SelectedEntrySnapshot entry = {};
     {
@@ -375,6 +540,15 @@ bool HandleItemActionSelection(int selected_index)
         case ItemAction::kDelete:
             (void)recording_archive_service::DeleteRecording(entry.recording_id);
             break;
+        case ItemAction::kSelectMany: {
+            {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                s_coordinator.batch().Start();
+                (void)s_coordinator.batch().Toggle(entry.recording_id);
+            }
+            (void)UpdateDisplayStateAndRequestRefresh(display_service::RefreshMode::kPartial);
+            break;
+        }
         case ItemAction::kClose:
         default:
             break;
