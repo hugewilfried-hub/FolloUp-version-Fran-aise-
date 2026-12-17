@@ -10,15 +10,20 @@ namespace {
 
 constexpr auto kTitleRole = design::TypographyRole::kHeadingH1;
 constexpr int kSideInset = design::spacing::k16;
-constexpr int kTopGap = design::spacing::k16;
-constexpr int kTitleBottomGap = design::spacing::k16;
-constexpr int kSectionGap = design::spacing::k16;
-// Six rows share the top list. A focused toggle is 44 px plus its focus ring on each
-// side; the settings rows use a 2 px ring gap (instead of 4) so the ring (60 px) fits
-// inside a 62 px row and never covers the divider lines of its neighbours.
+// Tight gaps so eight rows, the SD status, and the buttons fit above the footer.
+constexpr int kTopGap = design::spacing::k4;
+constexpr int kTitleBottomGap = design::spacing::k4;
+constexpr int kSectionGap = 6;
+// Eight rows share the top list. A focused toggle is 44 px plus its focus ring on each
+// side; the settings rows use a 4 px ring with a 2 px gap so the ring (56 px) fits
+// inside a 58 px row and never covers the divider lines of its neighbours.
 constexpr int kToggleFocusGap = 2;
-constexpr int kToggleHeight = 62;
-constexpr int kStorageButtonTopGap = design::spacing::k12;
+constexpr int kToggleFocusRing = 4;
+constexpr int kToggleHeight = 58;
+constexpr int kStorageButtonTopGap = 6;
+constexpr int kButtonHeight = 48;
+// The value pill grows past the toggle width to keep its text clear of the border.
+constexpr int kValuePillTextPadding = design::spacing::k12;
 // Volume row: five bars drawn where a toggle would sit, same footprint as the toggle.
 constexpr int kLevelBarCount = 5;
 // Sized to stay clear of the focus ring's rounded ends (the pill is 88x44, radius 22).
@@ -27,7 +32,7 @@ constexpr int kLevelBarGap = 5;
 constexpr int kLevelBarMinHeight = 8;
 constexpr int kLevelBarStep = 6;
 constexpr int kLevelBarOutline = 2;
-constexpr int kButtonStackGap = design::spacing::k12;
+constexpr int kButtonStackGap = 6;
 
 struct Layout {
     UiRect wifi_toggle = {};
@@ -36,6 +41,8 @@ struct Layout {
     UiRect clip_playback_toggle = {};
     UiRect signal_sound_toggle = {};
     UiRect volume_row = {};
+    UiRect sleep_delay_row = {};
+    UiRect motion_wake_toggle = {};
     UiRect storage_status = {};
     UiRect enable_otg_button = {};
     UiRect format_sd_button = {};
@@ -64,23 +71,28 @@ Layout BuildLayout(int portrait_width, int portrait_height, const SettingsPageSt
     const UiRect clip_playback_toggle =
         MenuToggleBounds(page_x, signal_sound_toggle.bottom(), row_style);
     const UiRect volume_row = MenuToggleBounds(page_x, clip_playback_toggle.bottom(), row_style);
+    const UiRect sleep_delay_row = MenuToggleBounds(page_x, volume_row.bottom(), row_style);
+    const UiRect motion_wake_toggle =
+        MenuToggleBounds(page_x, sleep_delay_row.bottom(), row_style);
 
     // No "Stockage" heading: the SD status line already reads "Stockage ext.".
     SdStatusStyle storage_style = {};
     storage_style.max_width = page_width;
     const UiRect storage_status = SdStatusBounds(
-        page_x, volume_row.bottom() + kSectionGap, state.storage_status, storage_style);
+        page_x, motion_wake_toggle.bottom() + kSectionGap, state.storage_status, storage_style);
 
     // OTG and Format SD share one line; the guide button gets the full width below.
     const int half_width = std::max(0, (page_width - kButtonStackGap) / 2);
     ButtonStyle otg_button_style = {};
     otg_button_style.width = half_width;
+    otg_button_style.height = kButtonHeight;
     const int button_y = storage_status.bottom() + kStorageButtonTopGap;
     const UiRect enable_otg_button =
         ButtonBounds(page_x, button_y, state.enable_otg_button, otg_button_style);
 
     ButtonStyle format_button_style = {};
     format_button_style.width = half_width;
+    format_button_style.height = kButtonHeight;
     const UiRect format_sd_button = ButtonBounds(page_x + page_width - half_width,
                                                  button_y,
                                                  state.format_sd_button,
@@ -88,6 +100,7 @@ Layout BuildLayout(int portrait_width, int portrait_height, const SettingsPageSt
 
     ButtonStyle manual_button_style = {};
     manual_button_style.width = page_width;
+    manual_button_style.height = kButtonHeight;
     const UiRect manual_onboarding_button =
         ButtonBounds(page_x,
                      std::max(enable_otg_button.bottom(), format_sd_button.bottom()) +
@@ -102,6 +115,8 @@ Layout BuildLayout(int portrait_width, int portrait_height, const SettingsPageSt
         .clip_playback_toggle = clip_playback_toggle,
         .signal_sound_toggle = signal_sound_toggle,
         .volume_row = volume_row,
+        .sleep_delay_row = sleep_delay_row,
+        .motion_wake_toggle = motion_wake_toggle,
         .storage_status = storage_status,
         .enable_otg_button = enable_otg_button,
         .format_sd_button = format_sd_button,
@@ -121,6 +136,7 @@ void DrawLevelRow(uint8_t* framebuffer,
 {
     ToggleStyle toggle_style = {};
     toggle_style.focus_gap = kToggleFocusGap;
+    toggle_style.focus_ring_thickness = kToggleFocusRing;
     const int focus_padding = toggle_style.focus_ring_thickness + toggle_style.focus_gap;
     const int meter_width = toggle_style.width;
     const int meter_height = toggle_style.height;
@@ -174,6 +190,76 @@ void DrawLevelRow(uint8_t* framebuffer,
                        design::color::kBlack);
 }
 
+// Label on the left, the value in an outlined pill where a toggle would be. Focus draws
+// the same ring as the toggles.
+void DrawValueRow(uint8_t* framebuffer,
+                  int raw_width,
+                  int raw_height,
+                  int portrait_width,
+                  int portrait_height,
+                  const UiRect& row,
+                  const SettingsValueRowState& state)
+{
+    constexpr auto kValueRole = design::TypographyRole::kLabelMedium;
+    const int value_width = MeasureText(kValueRole, state.value_text);
+    ToggleStyle toggle_style = {};
+    toggle_style.focus_gap = kToggleFocusGap;
+    toggle_style.focus_ring_thickness = kToggleFocusRing;
+    const int focus_padding = toggle_style.focus_ring_thickness + toggle_style.focus_gap;
+    const int pill_width =
+        std::max(toggle_style.width, value_width + (2 * kValuePillTextPadding));
+    const int pill_height = toggle_style.height;
+    const int pill_x =
+        row.right() - design::menu_toggle::kHorizontalPadding - focus_padding - pill_width;
+    const int pill_y = row.y + ((row.height - pill_height) / 2);
+
+    if (state.focused) {
+        DrawRoundedPortraitBorder(framebuffer,
+                                  raw_width,
+                                  raw_height,
+                                  portrait_width,
+                                  portrait_height,
+                                  {pill_x - focus_padding,
+                                   pill_y - focus_padding,
+                                   pill_width + (2 * focus_padding),
+                                   pill_height + (2 * focus_padding)},
+                                  (pill_height / 2) + focus_padding,
+                                  toggle_style.focus_ring_thickness,
+                                  design::color::kBlack);
+    }
+    DrawRoundedPortraitBorder(framebuffer,
+                              raw_width,
+                              raw_height,
+                              portrait_width,
+                              portrait_height,
+                              {pill_x, pill_y, pill_width, pill_height},
+                              pill_height / 2,
+                              kLevelBarOutline,
+                              design::color::kBlack);
+
+    DrawTypographyText(framebuffer,
+                       raw_width,
+                       raw_height,
+                       portrait_width,
+                       portrait_height,
+                       pill_x + ((pill_width - value_width) / 2),
+                       pill_y + ((pill_height - LineHeight(kValueRole)) / 2),
+                       state.value_text,
+                       kValueRole,
+                       design::color::kBlack);
+
+    DrawTypographyText(framebuffer,
+                       raw_width,
+                       raw_height,
+                       portrait_width,
+                       portrait_height,
+                       row.x + design::menu_toggle::kHorizontalPadding,
+                       row.y + ((row.height - LineHeight(design::TypographyRole::kLabelLargeBlack)) / 2),
+                       state.label_text,
+                       design::TypographyRole::kLabelLargeBlack,
+                       design::color::kBlack);
+}
+
 }  // namespace
 
 UiRect SettingsPageItemBounds(int portrait_width,
@@ -195,6 +281,10 @@ UiRect SettingsPageItemBounds(int portrait_width,
             return layout.signal_sound_toggle;
         case SettingsPageItemId::kVolumeRow:
             return layout.volume_row;
+        case SettingsPageItemId::kSleepDelayRow:
+            return layout.sleep_delay_row;
+        case SettingsPageItemId::kMotionWakeToggle:
+            return layout.motion_wake_toggle;
         case SettingsPageItemId::kEnableOtgButton:
             return layout.enable_otg_button;
         case SettingsPageItemId::kFormatSdButton:
@@ -233,6 +323,8 @@ bool HitTestSettingsPageItem(int portrait_width,
         SettingsPageItemId::kSignalSoundToggle,
         SettingsPageItemId::kClipPlaybackToggle,
         SettingsPageItemId::kVolumeRow,
+        SettingsPageItemId::kSleepDelayRow,
+        SettingsPageItemId::kMotionWakeToggle,
         SettingsPageItemId::kEnableOtgButton,
         SettingsPageItemId::kFormatSdButton,
         SettingsPageItemId::kManualOnboardingButton,
@@ -296,12 +388,14 @@ void DrawSettingsPage(uint8_t* framebuffer,
     row_style.width = layout.wifi_toggle.width;
     row_style.height = layout.wifi_toggle.height;
     row_style.toggle.focus_gap = kToggleFocusGap;
+    row_style.toggle.focus_ring_thickness = kToggleFocusRing;
     const std::pair<UiRect, const MenuToggleState*> toggles[] = {
         {layout.wifi_toggle, &state.wifi_toggle},
         {layout.access_point_toggle, &state.access_point_toggle},
         {layout.button_sound_toggle, &state.button_sound_toggle},
         {layout.signal_sound_toggle, &state.signal_sound_toggle},
         {layout.clip_playback_toggle, &state.clip_playback_toggle},
+        {layout.motion_wake_toggle, &state.motion_wake_toggle},
     };
     for (const auto& [bounds, toggle_state] : toggles) {
         DrawMenuToggle(framebuffer,
@@ -321,6 +415,13 @@ void DrawSettingsPage(uint8_t* framebuffer,
                  portrait_height,
                  layout.volume_row,
                  state.volume_row);
+    DrawValueRow(framebuffer,
+                 raw_width,
+                 raw_height,
+                 portrait_width,
+                 portrait_height,
+                 layout.sleep_delay_row,
+                 state.sleep_delay_row);
 
     SdStatusStyle storage_style = {};
     storage_style.max_width = layout.storage_status.width;
@@ -338,6 +439,7 @@ void DrawSettingsPage(uint8_t* framebuffer,
     // it should not compete with Format SD for emphasis.
     ButtonStyle otg_button_style = {};
     otg_button_style.width = layout.enable_otg_button.width;
+    otg_button_style.height = layout.enable_otg_button.height;
     DrawButton(framebuffer,
                raw_width,
                raw_height,
@@ -350,6 +452,7 @@ void DrawSettingsPage(uint8_t* framebuffer,
 
     ButtonStyle format_button_style = {};
     format_button_style.width = layout.format_sd_button.width;
+    format_button_style.height = layout.format_sd_button.height;
     // Primary action on the page -> primary (darker) variant.
     format_button_style.variant = ButtonVariant::kPrimary;
     DrawButton(framebuffer,
@@ -365,6 +468,7 @@ void DrawSettingsPage(uint8_t* framebuffer,
     // Secondary utility action -> default (outlined) variant so it reads below Format SD.
     ButtonStyle manual_button_style = {};
     manual_button_style.width = layout.manual_onboarding_button.width;
+    manual_button_style.height = layout.manual_onboarding_button.height;
     DrawButton(framebuffer,
                raw_width,
                raw_height,

@@ -12,6 +12,7 @@
 #include "epaper_ui/time_page.h"
 #include "epaper_ui/details_page.h"
 #include "epaper_ui/reader_page.h"
+#include "epaper_ui/sleep_screen.h"
 #include "epaper_ui/follow_up_page.h"
 #include "epaper_ui/notes_page.h"
 #include "epaper_ui/onboarding_page.h"
@@ -125,6 +126,8 @@ esp_err_t RequestRefreshCurrentScreen(RefreshMode refresh_mode = RefreshMode::kP
 esp_err_t RefreshCurrentScreen(const RefreshRequest& refresh_request);
 esp_err_t RefreshCurrentScreen(RefreshMode refresh_mode = RefreshMode::kPartial);
 esp_err_t EnterDisplaySleep();
+// Paints the full-screen sleep picture now (full refresh). The next wake repaints the page.
+esp_err_t ShowSleepScreenNow(const epaper_ui::SleepScreenState& state);
 esp_err_t EnterLightSleep();
 esp_err_t WakeDisplay();
 esp_err_t RecoverAfterLightSleep();

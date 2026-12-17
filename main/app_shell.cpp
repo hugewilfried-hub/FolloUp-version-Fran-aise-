@@ -36,6 +36,7 @@
 #include "sdkconfig.h"
 #include "power_menu_runtime.h"
 #include "reader_page_runtime.h"
+#include "sleep_preferences.h"
 #include "sound_preferences.h"
 #include "settings_page_runtime.h"
 #include "details_page_runtime.h"
@@ -64,10 +65,6 @@ namespace {
 
 constexpr const char* kTag = "AppShell";
 constexpr bool kEnablePowerButtonShutdown = true;
-constexpr uint32_t kAutoSleepDisplaySleepTimeoutSeconds =
-    CONFIG_FOLLOWUP_AUTO_SLEEP_DISPLAY_SLEEP_TIMEOUT_SECONDS;
-constexpr uint32_t kAutoSleepLightSleepTimeoutSeconds =
-    CONFIG_FOLLOWUP_AUTO_SLEEP_LIGHT_SLEEP_TIMEOUT_SECONDS;
 constexpr uint32_t kShutdownTaskStackWords = 3072;
 constexpr TickType_t kPowerButtonReleaseSettleDelay = pdMS_TO_TICKS(500);
 
@@ -1295,7 +1292,8 @@ bool DispatchSelectModalSelection(int selected_index, bool allow_tag_fallback)
 // selection / book, else return to the page that opened Details, else go home.
 void HandleBackButton()
 {
-    if (lock_screen_runtime::IsActive() || overlay_runtime::IsShutdownPending() ||
+    // (IsShutdownPending() is also true while any menu is open, so it cannot be used here.)
+    if (lock_screen_runtime::IsActive() || overlay_runtime::IsShutdownModalVisible() ||
         overlay_runtime::IsStorageModalVisible()) {
         return;
     }
@@ -1818,9 +1816,12 @@ void InitDeviceSleepRuntime()
 
     device_sleep_runtime::AutoSleepSettings settings = {};
     settings.enabled = true;
-    settings.display_sleep_timeout_seconds = kAutoSleepDisplaySleepTimeoutSeconds;
-    settings.light_sleep_timeout_seconds = kAutoSleepLightSleepTimeoutSeconds;
-    settings.motion_wake_enabled = true;
+    // Idle delay and wake-on-movement are chosen in Settings.
+    sleep_preferences::Load();
+    settings.display_sleep_timeout_seconds = sleep_preferences::SleepDelaySeconds();
+    settings.light_sleep_timeout_seconds =
+        device_sleep_runtime::LightSleepDelayFor(settings.display_sleep_timeout_seconds);
+    settings.motion_wake_enabled = sleep_preferences::MotionWakeEnabled();
     settings.interaction_wake_enabled = true;
 
     const esp_err_t err = device_sleep_runtime::StartAutoSleep(settings);

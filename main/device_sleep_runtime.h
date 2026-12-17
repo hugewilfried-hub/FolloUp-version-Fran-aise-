@@ -20,8 +20,16 @@ struct AutoSleepSettings {
 
 void SetShutdownPendingProvider(ShutdownPendingProvider provider, void* context);
 esp_err_t StartAutoSleep(const AutoSleepSettings& settings);
+// Light-sleep delay matching an idle delay chosen in Settings (0 = never sleeps).
+uint32_t LightSleepDelayFor(uint32_t sleep_delay_seconds);
+// Applies a new idle delay chosen in Settings, keeping the other auto-sleep settings.
+esp_err_t SetSleepDelay(uint32_t sleep_delay_seconds);
+// Turns waking on movement on or off, keeping the other auto-sleep settings.
+esp_err_t SetMotionWakeEnabled(bool enabled);
 esp_err_t StartMotionPolling();
 void NotifyUserActivity();
+// Diagnostic: logs the last light-sleep step reached before a crash / watchdog reset.
+void LogLastSleepStep();
 
 // Marks the POWER_OK press that is waking the device so it only wakes.
 //

@@ -73,16 +73,24 @@ NavigationModel BuildSettingsPageNavigationModel()
             5);
     AddItem(model,
             NavigationItemSection::kSettingsPageMenu,
-            NavigationItemRole::kSettingsEnableOtgButton,
+            NavigationItemRole::kSettingsSleepDelayRow,
             6);
     AddItem(model,
             NavigationItemSection::kSettingsPageMenu,
-            NavigationItemRole::kSettingsFormatSdButton,
+            NavigationItemRole::kSettingsMotionWakeToggle,
             7);
     AddItem(model,
             NavigationItemSection::kSettingsPageMenu,
-            NavigationItemRole::kSettingsManualOnboardingButton,
+            NavigationItemRole::kSettingsEnableOtgButton,
             8);
+    AddItem(model,
+            NavigationItemSection::kSettingsPageMenu,
+            NavigationItemRole::kSettingsFormatSdButton,
+            9);
+    AddItem(model,
+            NavigationItemSection::kSettingsPageMenu,
+            NavigationItemRole::kSettingsManualOnboardingButton,
+            10);
     AddItem(model, NavigationItemSection::kFooter, NavigationItemRole::kFooterSettings, 1);
     AddItem(model, NavigationItemSection::kFooter, NavigationItemRole::kFooterWifi, 2);
     AddItem(model, NavigationItemSection::kFooter, NavigationItemRole::kFooterTime, 3);

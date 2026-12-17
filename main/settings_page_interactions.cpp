@@ -65,6 +65,22 @@ ActivateResult HandlePrimaryActivate(const SettingsPageCoordinator& coordinator)
         };
     }
     if (coordinator.IsRoleFocused(
+            page_navigation::NavigationItemRole::kSettingsSleepDelayRow)) {
+        return {
+            .intent = ActivateIntent::kCycleSleepDelay,
+            .handled = true,
+            .play_activate_cue = true,
+        };
+    }
+    if (coordinator.IsRoleFocused(
+            page_navigation::NavigationItemRole::kSettingsMotionWakeToggle)) {
+        return {
+            .intent = ActivateIntent::kToggleMotionWake,
+            .handled = true,
+            .play_activate_cue = true,
+        };
+    }
+    if (coordinator.IsRoleFocused(
             page_navigation::NavigationItemRole::kSettingsEnableOtgButton)) {
         return {
             .intent = ActivateIntent::kEnableOtg,
@@ -148,6 +164,16 @@ void ApplyPrimaryActivateResult(const ActivateResult& result,
         case ActivateIntent::kCycleVolume:
             if (callbacks.cycle_volume) {
                 callbacks.cycle_volume();
+            }
+            return;
+        case ActivateIntent::kCycleSleepDelay:
+            if (callbacks.cycle_sleep_delay) {
+                callbacks.cycle_sleep_delay();
+            }
+            return;
+        case ActivateIntent::kToggleMotionWake:
+            if (callbacks.toggle_motion_wake) {
+                callbacks.toggle_motion_wake();
             }
             return;
         case ActivateIntent::kEnableOtg:

@@ -17,6 +17,9 @@ constexpr const char* kTag = "PowerMenu";
 // itself does not count as activity that wakes the device again.
 constexpr uint64_t kSleepDelayUs = 700 * 1000;
 constexpr uint64_t kRestartDelayUs = 400 * 1000;
+// Sleep is refused while the screen is still repainting (the menu closing): retry a while.
+constexpr uint64_t kSleepRetryUs = 300 * 1000;
+constexpr int kSleepMaxAttempts = 20;
 
 enum Item : int {
     kSleep = 0,
@@ -28,6 +31,7 @@ enum Item : int {
 std::atomic<bool> s_pending{false};
 esp_timer_handle_t s_timer = nullptr;
 std::atomic<bool> s_restart{false};
+std::atomic<int> s_sleep_attempts{0};
 
 void OnTimer(void*)
 {
@@ -36,9 +40,14 @@ void OnTimer(void*)
         esp_restart();
     }
     const esp_err_t err = device_sleep_service::RequestSleepNow();
-    if (err != ESP_OK) {
-        ESP_LOGW(kTag, "Sleep now failed: %s", esp_err_to_name(err));
+    if (err == ESP_OK) {
+        return;
     }
+    if (err == ESP_ERR_INVALID_STATE && ++s_sleep_attempts < kSleepMaxAttempts) {
+        (void)esp_timer_start_once(s_timer, kSleepRetryUs);
+        return;
+    }
+    ESP_LOGW(kTag, "Sleep now failed: %s", esp_err_to_name(err));
 }
 
 void StartTimer(bool restart, uint64_t delay_us)
@@ -60,6 +69,7 @@ void StartTimer(bool restart, uint64_t delay_us)
         }
     }
     s_restart.store(restart);
+    s_sleep_attempts.store(0);
     (void)esp_timer_stop(s_timer);
     (void)esp_timer_start_once(s_timer, delay_us);
 }

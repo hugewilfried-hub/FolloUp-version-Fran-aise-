@@ -1,5 +1,6 @@
 #include "settings_page_coordinator.h"
 
+#include "sleep_preferences.h"
 #include "sound_preferences.h"
 
 #include <cstdio>
@@ -118,6 +119,18 @@ epaper_ui::SettingsPageState SettingsPageCoordinator::BuildState(
         .level = sound_preferences::VolumeLevel(),
         .max_level = sound_preferences::kMaxVolumeLevel,
         .focused = IsRoleFocused(page_navigation::NavigationItemRole::kSettingsVolumeRow),
+    };
+    state.sleep_delay_row = {
+        .label_text = "Mise en veille",
+        .value_text = sleep_preferences::SleepDelayLabel(),
+        .focused =
+            IsRoleFocused(page_navigation::NavigationItemRole::kSettingsSleepDelayRow),
+    };
+    state.motion_wake_toggle = {
+        .label_text = "Réveil mouvement",
+        .toggle_state = BuildToggleState(
+            sleep_preferences::MotionWakeEnabled(),
+            IsRoleFocused(page_navigation::NavigationItemRole::kSettingsMotionWakeToggle)),
     };
 
     state.storage_status.has_sd_card =

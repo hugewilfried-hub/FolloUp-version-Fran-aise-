@@ -277,14 +277,14 @@ bool ShowItemActionsModal()
         };
         s_item_actions.clear();
         modal.title_text = "À suivre";
+        modal.items.push_back({"Voir les détails"});
+        s_item_actions.push_back(ItemAction::kViewDetails);
         // Only offered when the row actually has audio on the card; a transcript-only
         // entry would otherwise show an action that silently does nothing.
         if (!entry->recording_path.empty()) {
             modal.items.push_back({"Écouter"});
             s_item_actions.push_back(ItemAction::kPlayRecording);
         }
-        modal.items.push_back({"Voir les détails"});
-        s_item_actions.push_back(ItemAction::kViewDetails);
         modal.items.push_back({"Terminer le suivi"});
         s_item_actions.push_back(ItemAction::kCompleteFollowUp);
         modal.items.push_back({"Supprimer"});
