@@ -1,5 +1,11 @@
 #include "device_sleep_runtime.h"
 
+#include <cstdio>
+#include <ctime>
+
+#include "esp_attr.h"
+#include "fr_format.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -28,6 +34,19 @@
 #include "wifi_service.h"
 
 namespace device_sleep_runtime {
+
+// Diagnostic: last light-sleep step reached, kept across a crash or watchdog reset (not
+// across a power loss). 0 = nothing pending. Logged at boot by LogLastSleepStep().
+RTC_NOINIT_ATTR uint32_t s_sleep_step;
+RTC_NOINIT_ATTR uint32_t s_sleep_step_magic;
+constexpr uint32_t kSleepStepMagic = 0x51EE9u;
+
+void MarkSleepStep(uint32_t step)
+{
+    s_sleep_step = step;
+    s_sleep_step_magic = kSleepStepMagic;
+}
+
 namespace {
 
 constexpr const char* kTag = "DeviceSleepRuntime";
@@ -63,6 +82,7 @@ struct AccelSampleMg {
 };
 
 TaskHandle_t s_auto_sleep_task = nullptr;
+device_sleep_service::Settings s_service_settings = {};
 QueueHandle_t s_auto_sleep_event_queue = nullptr;
 TaskHandle_t s_motion_task = nullptr;
 std::mutex s_motion_mutex;
@@ -273,7 +293,9 @@ esp_err_t RestoreAfterLightSleep()
 {
     ESP_LOGI(kTag, "Light-sleep restore begin");
     LogLightSleepPins("before restore");
+    MarkSleepStep(30);
     esp_err_t err = display_service::RecoverAfterLightSleep();
+    MarkSleepStep(31);
     // The SDMMC card loses its state across light sleep; remount it so the first
     // post-wake read doesn't hit a stale card (sdmmc 0x107 timeout).
     const esp_err_t storage_err = storage_service::RecoverAfterLightSleep();
@@ -281,10 +303,12 @@ esp_err_t RestoreAfterLightSleep()
         ESP_LOGW(kTag, "Storage recovery after light sleep failed: %s",
                  esp_err_to_name(storage_err));
     }
+    MarkSleepStep(32);
     if (wifi_service::IsBusy() || wifi_service::IsConnected() || wifi_service::HasSavedCredentials() ||
         wifi_service::IsAccessPointMode()) {
         wifi_service::RecoverAfterLightSleep();
     }
+    MarkSleepStep(33);
     LogLightSleepPins("after restore");
     ESP_LOGI(kTag, "Light-sleep restore done: display_err=%s",
              esp_err_to_name(err));
@@ -317,9 +341,28 @@ esp_err_t AbortLightSleepEntry(esp_err_t err, const char* reason)
     return err;
 }
 
-esp_err_t EnterLightSleep()
+// Sleep picture for a sleep asked from the power menu: since when, and the date.
+epaper_ui::SleepScreenState BuildSleepScreenState()
 {
-    ESP_LOGI(kTag, "Light-sleep entry begin");
+    epaper_ui::SleepScreenState state = {};
+    const time_t now = time(nullptr);
+    if (now >= 1700000000) {
+        std::tm local_tm = {};
+        localtime_r(&now, &local_tm);
+        char since[24] = {};
+        std::snprintf(since, sizeof(since), "Depuis %02d:%02d", local_tm.tm_hour,
+                      local_tm.tm_min);
+        state.since_text = since;
+        state.date_text = std::string(fr_format::WeekdayLong(local_tm.tm_wday)) + " " +
+                          fr_format::LongDate(local_tm);
+    }
+    return state;
+}
+
+esp_err_t EnterLightSleep(bool show_sleep_screen)
+{
+    MarkSleepStep(10);
+    ESP_LOGI(kTag, "Light-sleep entry begin (sleep screen=%d)", show_sleep_screen ? 1 : 0);
     LogLightSleepPins("entry");
 
     esp_err_t err = ConfigurePowerButtonWakeInput("light-sleep wake");
@@ -337,9 +380,19 @@ esp_err_t EnterLightSleep()
         return AbortLightSleepEntry(err, "arm GPIO light-sleep wake failed");
     }
 
+    MarkSleepStep(11);
     ESP_LOGI(kTag, "Light-sleep display preparation begin");
-    status_bar_runtime::SetSleepIndicatorVisible(true);
-    err = status_bar_runtime::UpdateDisplayStateAndRefreshNow(display_service::RefreshMode::kPartial);
+    if (show_sleep_screen) {
+        err = display_service::ShowSleepScreenNow(BuildSleepScreenState());
+        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+            return AbortLightSleepEntry(err, "render sleep screen failed");
+        }
+        err = ESP_OK;
+    } else {
+        status_bar_runtime::SetSleepIndicatorVisible(true);
+        err = status_bar_runtime::UpdateDisplayStateAndRefreshNow(
+            display_service::RefreshMode::kPartial);
+    }
     if (err != ESP_OK) {
         status_bar_runtime::SetSleepIndicatorVisible(false);
         return AbortLightSleepEntry(err, "render status bar light-sleep indicator failed");
@@ -360,14 +413,18 @@ esp_err_t EnterLightSleep()
     // skip unhandled events -- left running it would replay one tick per missed 5ms in
     // a single burst, racing the still-held wake press past the long-press threshold
     // and destroying single/double-click classification for the whole gesture.
+    MarkSleepStep(12);
     (void)button_service::Suspend();
+    MarkSleepStep(13);
     const esp_err_t sleep_err = esp_light_sleep_start();
+    MarkSleepStep(20);
 
     // Restore the FN pad and the button poller before anything slow (logging is ~10ms per
     // line at 115200 baud), so the wake press is still being held when polling resumes and
     // the gesture can be classified. Unlike the Sticky's EXT1 path there is no RTC re-mux
     // to undo here: gpio_wakeup_enable leaves the pad on the digital peripheral, so the
     // level read below is genuine.
+    MarkSleepStep(21);
     const esp_sleep_wakeup_cause_t wakeup_cause = esp_sleep_get_wakeup_cause();
     DisarmLightSleepGpioWake();
     const esp_err_t reconfig_err = ConfigurePowerButtonWakeInput("post-light-sleep");
@@ -388,6 +445,7 @@ esp_err_t EnterLightSleep()
     if (power_button_held) {
         ArmPowerButtonWakeGesture("light-sleep wake");
     }
+    MarkSleepStep(22);
     (void)button_service::Resume();
 
     ESP_LOGI(kTag, "Light-sleep returned from esp_light_sleep_start: err=%s",
@@ -413,7 +471,9 @@ esp_err_t EnterLightSleep()
                  esp_err_to_name(status_bar_err));
     }
 
+    MarkSleepStep(23);
     const esp_err_t restore_err = RestoreAfterLightSleep();
+    MarkSleepStep(0);  // sleep cycle finished cleanly
     ESP_LOGI(kTag, "Light-sleep exit complete: sleep_err=%s restore_err=%s",
              esp_err_to_name(sleep_err), esp_err_to_name(restore_err));
     return sleep_err == ESP_OK ? restore_err : sleep_err;
@@ -445,7 +505,8 @@ void ProcessAutoSleepEvent(const device_sleep_service::Event& event)
             err = display_service::WakeDisplay();
             break;
         case device_sleep_service::Action::kEnterLightSleep:
-            err = EnterLightSleep();
+            err = EnterLightSleep(event.reason ==
+                                  device_sleep_service::TransitionReason::kInteraction);
             break;
         case device_sleep_service::Action::kWakeFromLightSleep:
             status_bar_runtime::SetSleepIndicatorVisible(false);
@@ -668,8 +729,44 @@ esp_err_t StartAutoSleep(const AutoSleepSettings& settings)
     ESP_RETURN_ON_ERROR(device_sleep_service::ApplySettings(service_settings),
                         kTag,
                         "auto-sleep settings failed");
+    s_service_settings = service_settings;
     ESP_RETURN_ON_ERROR(device_sleep_service::Init(), kTag, "auto-sleep service init failed");
     return ESP_OK;
+}
+
+uint32_t LightSleepDelayFor(uint32_t sleep_delay_seconds)
+{
+    // The screen dims to the leaf indicator after the chosen delay; the deeper light sleep
+    // (which saves the battery) follows at least 30 minutes after the last use.
+    constexpr uint32_t kMinLightSleepSeconds = 30U * 60U;
+    if (sleep_delay_seconds == 0) {
+        return 0;
+    }
+    return sleep_delay_seconds > kMinLightSleepSeconds ? sleep_delay_seconds
+                                                       : kMinLightSleepSeconds;
+}
+
+esp_err_t SetSleepDelay(uint32_t sleep_delay_seconds)
+{
+    device_sleep_service::Settings settings = s_service_settings;
+    settings.display_sleep_timeout_seconds = sleep_delay_seconds;
+    settings.light_sleep_timeout_seconds = LightSleepDelayFor(sleep_delay_seconds);
+    const esp_err_t err = device_sleep_service::ApplySettings(settings);
+    if (err == ESP_OK) {
+        s_service_settings = settings;
+    }
+    return err;
+}
+
+esp_err_t SetMotionWakeEnabled(bool enabled)
+{
+    device_sleep_service::Settings settings = s_service_settings;
+    settings.motion_wake_enabled = enabled;
+    const esp_err_t err = device_sleep_service::ApplySettings(settings);
+    if (err == ESP_OK) {
+        s_service_settings = settings;
+    }
+    return err;
 }
 
 esp_err_t StartMotionPolling()
@@ -702,6 +799,16 @@ esp_err_t StartMotionPolling()
              static_cast<double>(kStillMaxAxisDeltaMg),
              static_cast<long long>(kStillWindowUs / 1000));
     return ESP_OK;
+}
+
+void LogLastSleepStep()
+{
+    if (s_sleep_step_magic != kSleepStepMagic) {
+        ESP_LOGW(kTag, "Last sleep step: none recorded");
+        return;
+    }
+    ESP_LOGW(kTag, "Last sleep step before this boot: %lu (0 = clean)",
+             static_cast<unsigned long>(s_sleep_step));
 }
 
 void NotifyUserActivity()

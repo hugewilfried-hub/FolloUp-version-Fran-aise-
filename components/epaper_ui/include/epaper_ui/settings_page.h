@@ -23,6 +23,8 @@ enum class SettingsPageItemId : uint8_t {
     kClipPlaybackToggle,
     kSignalSoundToggle,
     kVolumeRow,
+    kSleepDelayRow,
+    kMotionWakeToggle,
 };
 
 // A settings row showing a level as a row of bars (e.g. speaker volume).
@@ -30,6 +32,13 @@ struct SettingsLevelRowState {
     std::string_view label_text = {};
     int level = 0;
     int max_level = 5;
+    bool focused = false;
+};
+
+// A settings row showing a short value in a pill (e.g. the sleep delay "3 min").
+struct SettingsValueRowState {
+    std::string_view label_text = {};
+    std::string_view value_text = {};
     bool focused = false;
 };
 
@@ -42,6 +51,8 @@ struct SettingsPageState {
     MenuToggleState clip_playback_toggle = {};
     MenuToggleState signal_sound_toggle = {};
     SettingsLevelRowState volume_row = {};
+    SettingsValueRowState sleep_delay_row = {};
+    MenuToggleState motion_wake_toggle = {};
     SdStatusState storage_status = {};
     ButtonState enable_otg_button = {};
     ButtonState format_sd_button = {};

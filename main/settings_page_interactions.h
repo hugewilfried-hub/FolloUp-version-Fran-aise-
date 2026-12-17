@@ -21,6 +21,8 @@ enum class ActivateIntent : uint8_t {
     kToggleClipPlayback,
     kToggleSignalSound,
     kCycleVolume,
+    kCycleSleepDelay,
+    kToggleMotionWake,
     kEnableOtg,
     kShowFormatSdModal,
     kShowOnboarding,
@@ -45,6 +47,8 @@ struct ActivateCallbacks {
     std::function<void()> toggle_clip_playback;
     std::function<void()> toggle_signal_sound;
     std::function<void()> cycle_volume;
+    std::function<void()> cycle_sleep_delay;
+    std::function<void()> toggle_motion_wake;
     std::function<void()> enable_otg;
     std::function<void()> show_format_sd_modal;
     std::function<void()> show_onboarding;

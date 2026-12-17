@@ -472,9 +472,7 @@ esp_err_t RequestSleepNow()
 {
     const int64_t now_us = esp_timer_get_time();
     const BlockerReason blocker_reason = QueryBlocker();
-    Snapshot display_snapshot = {};
-    Snapshot light_snapshot = {};
-    bool display_step = false;
+    Snapshot snapshot = {};
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         if (!s_initialized) {
@@ -486,27 +484,21 @@ esp_err_t RequestSleepNow()
             ESP_LOGI(kTag, "Sleep now refused: %s", BlockerReasonName(s_blocker_reason));
             return ESP_ERR_INVALID_STATE;
         }
-        if (s_stage == Stage::kAwake) {
-            display_step = TransitionToLocked(Stage::kDisplaySleeping, Action::kEnterDisplaySleep,
-                                              TransitionReason::kInteraction, now_us);
-            display_snapshot = BuildSnapshotLocked(now_us);
+        if (s_stage != Stage::kAwake) {
+            return ESP_OK;  // already asleep
         }
-        // Straight on to light sleep: waiting for the inactivity timeout would let a small
-        // movement of the device wake the screen again.
+        // Straight to light sleep (reason kInteraction = asked by the user): the device
+        // shows its sleep screen instead of the status-bar indicator.
         s_inactivity_armed = true;
         s_inactivity_started_us = now_us;
         if (!TransitionToLocked(Stage::kLightSleeping, Action::kEnterLightSleep,
                                 TransitionReason::kInteraction, now_us)) {
             return ESP_OK;
         }
-        light_snapshot = BuildSnapshotLocked(now_us);
+        snapshot = BuildSnapshotLocked(now_us);
     }
     ESP_LOGI(kTag, "Sleep now requested");
-    if (display_step) {
-        DispatchEvent(Action::kEnterDisplaySleep, TransitionReason::kInteraction,
-                      display_snapshot);
-    }
-    DispatchEvent(Action::kEnterLightSleep, TransitionReason::kInteraction, light_snapshot);
+    DispatchEvent(Action::kEnterLightSleep, TransitionReason::kInteraction, snapshot);
     return ESP_OK;
 }
 

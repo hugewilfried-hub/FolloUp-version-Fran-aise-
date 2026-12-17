@@ -1641,6 +1641,26 @@ esp_err_t EnterDisplaySleep()
     return ESP_OK;
 }
 
+esp_err_t ShowSleepScreenNow(const epaper_ui::SleepScreenState& state)
+{
+    if (!s_initialized) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    std::lock_guard<std::mutex> lock(s_panel_mutex);
+    if (s_display_sleeping) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    EpaperPanel& panel = Panel();
+    panel.Clear(true);
+    epaper_ui::DrawSleepScreen(panel.framebuffer(), WAVESHARE_EPD_WIDTH, WAVESHARE_EPD_HEIGHT,
+                               kPortraitWidth, kPortraitHeight, state);
+    RefreshBusyGuard refresh_busy;
+    ESP_RETURN_ON_ERROR(RefreshForMode(panel, RefreshMode::kFull), kTag,
+                        "sleep screen refresh failed");
+    ESP_LOGI(kTag, "Sleep screen shown");
+    return ESP_OK;
+}
+
 esp_err_t EnterLightSleep()
 {
     if (!s_initialized) {

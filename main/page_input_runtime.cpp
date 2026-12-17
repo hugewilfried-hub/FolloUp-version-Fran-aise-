@@ -16,6 +16,7 @@
 #include "reader_page_runtime.h"
 #include "todos_page_interactions.h"
 #include "todos_page_runtime.h"
+#include "sleep_preferences.h"
 #include "sound_preferences.h"
 #include "settings_page_interactions.h"
 #include "settings_page_runtime.h"
@@ -286,6 +287,14 @@ ButtonResult ApplySettingsActivateResult(const settings_page_interactions::Activ
     };
     callbacks.cycle_volume = []() {
         sound_preferences::CycleVolumeLevel();
+        ApplySettingsPageStateUpdate(display_service::RefreshMode::kPartial);
+    };
+    callbacks.cycle_sleep_delay = []() {
+        sleep_preferences::CycleSleepDelay();
+        ApplySettingsPageStateUpdate(display_service::RefreshMode::kPartial);
+    };
+    callbacks.toggle_motion_wake = []() {
+        sleep_preferences::SetMotionWakeEnabled(!sleep_preferences::MotionWakeEnabled());
         ApplySettingsPageStateUpdate(display_service::RefreshMode::kPartial);
     };
     callbacks.show_format_sd_modal = []() {
