@@ -1548,20 +1548,27 @@ void ShutdownTask(void*)
         PlayFeedback(feedback_service::FeedbackEvent::kShutdown);
         vTaskDelay(kPowerButtonReleaseSettleDelay);
         status_bar_runtime::SetShutdownIndicatorVisible(true);
-        const esp_err_t status_bar_err = status_bar_runtime::UpdateDisplayStateAndRefreshNow(
-            display_service::RefreshMode::kPartial);
-        if (status_bar_err != ESP_OK && status_bar_err != ESP_ERR_INVALID_STATE) {
-            ESP_LOGW(kTag, "Shutdown indicator refresh failed: %s",
-                     esp_err_to_name(status_bar_err));
+        // The "Éteint" picture stays on the e-paper after power is cut; the status-bar
+        // indicator is the fallback if it cannot be drawn.
+        const esp_err_t screen_err = device_sleep_runtime::ShowPowerOffScreen();
+        if (screen_err != ESP_OK) {
+            ESP_LOGW(kTag, "Power-off screen failed: %s", esp_err_to_name(screen_err));
+            const esp_err_t status_bar_err =
+                status_bar_runtime::UpdateDisplayStateAndRefreshNow(
+                    display_service::RefreshMode::kPartial);
+            if (status_bar_err != ESP_OK && status_bar_err != ESP_ERR_INVALID_STATE) {
+                ESP_LOGW(kTag, "Shutdown indicator refresh failed: %s",
+                         esp_err_to_name(status_bar_err));
+            }
         }
         ESP_LOGW(kTag, "Power button release settled; releasing power hold");
         const esp_err_t err = power_service::RequestShutdown();
         if (err != ESP_OK) {
             overlay_runtime::SetShutdownRequestInProgress(false);
             status_bar_runtime::SetShutdownIndicatorVisible(false);
-            const esp_err_t clear_err =
-                status_bar_runtime::UpdateDisplayStateAndRequestRefresh(
-                    display_service::RefreshMode::kPartial);
+            // Full refresh: the page has to come back over the power-off picture.
+            const esp_err_t clear_err = status_bar_runtime::UpdateDisplayStateAndRefreshNow(
+                display_service::RefreshMode::kFull);
             if (clear_err != ESP_OK && clear_err != ESP_ERR_INVALID_STATE) {
                 ESP_LOGW(kTag, "Shutdown indicator clear failed: %s",
                          esp_err_to_name(clear_err));

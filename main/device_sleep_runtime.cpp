@@ -342,9 +342,11 @@ esp_err_t AbortLightSleepEntry(esp_err_t err, const char* reason)
 }
 
 // Sleep picture for a sleep asked from the power menu: since when, and the date.
-epaper_ui::SleepScreenState BuildSleepScreenState()
+epaper_ui::SleepScreenState BuildSleepScreenState(
+    epaper_ui::SleepScreenKind kind = epaper_ui::SleepScreenKind::kSleep)
 {
     epaper_ui::SleepScreenState state = {};
+    state.kind = kind;
     const time_t now = time(nullptr);
     if (now >= 1700000000) {
         std::tm local_tm = {};
@@ -799,6 +801,12 @@ esp_err_t StartMotionPolling()
              static_cast<double>(kStillMaxAxisDeltaMg),
              static_cast<long long>(kStillWindowUs / 1000));
     return ESP_OK;
+}
+
+esp_err_t ShowPowerOffScreen()
+{
+    return display_service::ShowSleepScreenNow(
+        BuildSleepScreenState(epaper_ui::SleepScreenKind::kPowerOff));
 }
 
 void LogLastSleepStep()

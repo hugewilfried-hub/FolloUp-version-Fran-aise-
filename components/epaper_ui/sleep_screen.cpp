@@ -46,6 +46,7 @@ void DrawSleepScreen(uint8_t* framebuffer,
     FillPortraitRect(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
                      {0, 0, portrait_width, portrait_height}, design::color::kBlack);
 
+    const bool power_off = state.kind == SleepScreenKind::kPowerOff;
     constexpr auto kTitleRole = design::TypographyRole::kDisplay;
     constexpr auto kInfoRole = design::TypographyRole::kLabelLarge;
     constexpr auto kHintRole = design::TypographyRole::kLabelMedium;
@@ -57,12 +58,13 @@ void DrawSleepScreen(uint8_t* framebuffer,
     const UiRect icon = {CenterOffset(portrait_width, kIconSize), y, kIconSize, kIconSize};
     DrawScaledPortraitMonoAsset(framebuffer, raw_width, raw_height, portrait_width,
                                 portrait_height, icon,
-                                project_assets::GetIcon(EmbeddedIconId::kSleep),
+                                project_assets::GetIcon(power_off ? EmbeddedIconId::kPower
+                                                                  : EmbeddedIconId::kSleep),
                                 design::color::kWhite);
     y += kIconSize + kGap;
 
     DrawCentered(framebuffer, raw_width, raw_height, portrait_width, portrait_height, y,
-                 "En veille", kTitleRole);
+                 power_off ? "Éteint" : "En veille", kTitleRole);
     y += LineHeight(kTitleRole) + kGap;
     DrawCentered(framebuffer, raw_width, raw_height, portrait_width, portrait_height, y,
                  state.since_text, kInfoRole);
@@ -72,9 +74,11 @@ void DrawSleepScreen(uint8_t* framebuffer,
 
     const int hint_y = portrait_height - kHintBottomInset - 2 * LineHeight(kHintRole);
     DrawCentered(framebuffer, raw_width, raw_height, portrait_width, portrait_height, hint_y,
-                 "Appuyez sur BOOT ou Power", kHintRole);
+                 power_off ? "Maintenez Power" : "Appuyez sur BOOT ou Power", kHintRole);
     DrawCentered(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
-                 hint_y + LineHeight(kHintRole), "pour réveiller l'appareil", kHintRole);
+                 hint_y + LineHeight(kHintRole),
+                 power_off ? "pour rallumer l'appareil" : "pour réveiller l'appareil",
+                 kHintRole);
 }
 
 }  // namespace epaper_ui
