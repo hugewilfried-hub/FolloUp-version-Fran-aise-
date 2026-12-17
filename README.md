@@ -30,6 +30,7 @@ L'écran e-paper s'y prête bien : il ne consomme rien quand il affiche une page
 - **Sélection multiple** dans Notes (notes et idées) et Tâches : dans le menu d'un élément, « Sélectionner plusieurs », puis FN pour cocher et appui long sur FN pour marquer terminées, convertir en tâches ou supprimer (avec confirmation).
 - **Menu Alimentation** : un appui long sur PWR propose de mettre en veille, redémarrer ou éteindre.
 - **Écran de veille** : « Mettre en veille » affiche un écran noir avec « En veille », l'heure de mise en veille, la date et comment réveiller la carte.
+- **Écran « Éteint »** : à l'arrêt depuis le menu Alimentation, l'écran affiche « Éteint », l'heure, la date et comment rallumer la carte ; l'e-paper le garde sans courant.
 - **Délai de mise en veille réglable** dans Réglages : 1, 3, 5, 10 ou 30 minutes, ou jamais.
 - **Réveil par mouvement** au choix dans Réglages (éteint par défaut : seuls les boutons réveillent la carte).
 - **Barre de progression des tâches** plus grande sur l'accueil.

@@ -30,6 +30,8 @@ esp_err_t StartMotionPolling();
 void NotifyUserActivity();
 // Diagnostic: logs the last light-sleep step reached before a crash / watchdog reset.
 void LogLastSleepStep();
+// Draws the full-screen "Éteint" picture; it stays on the e-paper once power is cut.
+esp_err_t ShowPowerOffScreen();
 
 // Marks the POWER_OK press that is waking the device so it only wakes.
 //
