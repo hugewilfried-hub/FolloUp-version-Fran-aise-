@@ -93,6 +93,7 @@ epaper_ui::TodosPageState s_todos_page_state = {};
 epaper_ui::FollowUpPageState s_follow_up_page_state = {};
 epaper_ui::DetailsPageState s_details_page_state = {};
 epaper_ui::ReaderPageState s_reader_page_state = {};
+epaper_ui::ReaderPageState s_story_page_state = {};
 epaper_ui::OnboardingPageState s_onboarding_page_state = {};
 epaper_ui::LockScreenState s_lock_screen_state = {};
 epaper_ui::KeyboardState s_keyboard_state = {};
@@ -119,6 +120,7 @@ struct RenderSnapshot {
     epaper_ui::FollowUpPageState follow_up_page = {};
     epaper_ui::DetailsPageState details_page = {};
     epaper_ui::ReaderPageState reader_page = {};
+    epaper_ui::ReaderPageState story_page = {};
     epaper_ui::OnboardingPageState onboarding_page = {};
     epaper_ui::LockScreenState lock_screen = {};
     epaper_ui::KeyboardState keyboard = {};
@@ -195,6 +197,7 @@ const RenderSnapshot& CaptureRenderSnapshot()
     snapshot.follow_up_page = s_follow_up_page_state;
     snapshot.details_page = s_details_page_state;
     snapshot.reader_page = s_reader_page_state;
+    snapshot.story_page = s_story_page_state;
     snapshot.onboarding_page = s_onboarding_page_state;
     snapshot.lock_screen = s_lock_screen_state;
     snapshot.keyboard = s_keyboard_state;
@@ -497,6 +500,20 @@ void DrawDetailsUnderlay(uint8_t* framebuffer, const RenderSnapshot& snapshot)
                                snapshot.details_page,
                                snapshot.status_bar,
                                snapshot.global_footer);
+}
+
+void DrawStoryUnderlay(uint8_t* framebuffer, const RenderSnapshot& snapshot)
+{
+    EpaperPanel& panel = Panel();
+    panel.Clear(true);
+    epaper_ui::DrawReaderPage(framebuffer,
+                              WAVESHARE_EPD_WIDTH,
+                              WAVESHARE_EPD_HEIGHT,
+                              kPortraitWidth,
+                              kPortraitHeight,
+                              snapshot.story_page,
+                              snapshot.status_bar,
+                              snapshot.global_footer);
 }
 
 void DrawReaderUnderlay(uint8_t* framebuffer, const RenderSnapshot& snapshot)
@@ -872,6 +889,18 @@ esp_err_t ApplyDetails(RefreshMode refresh_mode)
     return ESP_OK;
 }
 
+esp_err_t ApplyStories(RefreshMode refresh_mode)
+{
+    const RenderSnapshot& snapshot = CaptureRenderSnapshot();
+    EpaperPanel& panel = Panel();
+    DrawStoryUnderlay(panel.framebuffer(), snapshot);
+    CaptureUnderlaySnapshot(panel.framebuffer());
+    DrawCurrentOverlays(panel.framebuffer(), snapshot);
+    s_current_screen.store(ScreenId::kStories, std::memory_order_relaxed);
+    RefreshBusyGuard refresh_busy;
+    return RefreshForMode(panel, refresh_mode);
+}
+
 esp_err_t ApplyReader(RefreshMode refresh_mode)
 {
     const RenderSnapshot& snapshot = CaptureRenderSnapshot();
@@ -1033,6 +1062,9 @@ esp_err_t RefreshCurrentScreenRegionLocked()
         case ScreenId::kReader:
             DrawReaderUnderlay(panel.framebuffer(), snapshot);
             break;
+        case ScreenId::kStories:
+            DrawStoryUnderlay(panel.framebuffer(), snapshot);
+            break;
         case ScreenId::kLockScreen:
             DrawLockScreenUnderlay(panel.framebuffer(), snapshot);
             break;
@@ -1096,6 +1128,8 @@ esp_err_t RefreshCurrentScreenLocked(RefreshMode refresh_mode)
             return ApplyDetails(refresh_mode);
         case ScreenId::kReader:
             return ApplyReader(refresh_mode);
+        case ScreenId::kStories:
+            return ApplyStories(refresh_mode);
         case ScreenId::kLockScreen:
             return ApplyLockScreen(refresh_mode);
         default:
@@ -1199,6 +1233,8 @@ void DisplayTask(void*)
                 err = ApplyDetails(command.refresh_request.refresh_mode);
             } else if (command.screen == ScreenId::kReader) {
                 err = ApplyReader(command.refresh_request.refresh_mode);
+            } else if (command.screen == ScreenId::kStories) {
+                err = ApplyStories(command.refresh_request.refresh_mode);
             } else {
                 err = ApplyHomeScreen(command.refresh_request.refresh_mode);
             }
@@ -1480,6 +1516,17 @@ esp_err_t SetReaderPageState(const epaper_ui::ReaderPageState& state)
 
     std::lock_guard<std::mutex> lock(s_state_mutex);
     s_reader_page_state = state;
+    return ESP_OK;
+}
+
+esp_err_t SetStoryPageState(const epaper_ui::ReaderPageState& state)
+{
+    if (!s_initialized) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    std::lock_guard<std::mutex> lock(s_state_mutex);
+    s_story_page_state = state;
     return ESP_OK;
 }
 

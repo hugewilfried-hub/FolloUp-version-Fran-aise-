@@ -7,6 +7,10 @@
 #include <vector>
 
 #include "audio_codec.h"
+#include "esp_audio_simple_dec.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "waveshare_board_config.h"
 #include "esp_log.h"
 #include "waveshare_board.h"
 
@@ -19,6 +23,7 @@ constexpr size_t kChunkSamples = 512;
 
 std::atomic<bool> s_playing{false};
 std::atomic<bool> s_stop_requested{false};
+std::atomic<bool> s_paused{false};
 
 // Minimal validation of a canonical 44-byte PCM WAV header. Recordings are always
 // written by this firmware (16 kHz mono 16-bit), so this only sanity-checks the
@@ -121,6 +126,225 @@ esp_err_t PlayFile(const char* path)
     ESP_LOGI(kTag, "Playback finished: %s samples=%u stopped=%d",
              path, static_cast<unsigned>(total_samples),
              s_stop_requested.load(std::memory_order_relaxed) ? 1 : 0);
+    return result;
+}
+
+namespace {
+
+bool HasExtension(const char* path, const char* extension)
+{
+    const size_t path_length = std::strlen(path);
+    const size_t length = std::strlen(extension);
+    if (path_length < length) {
+        return false;
+    }
+    for (size_t i = 0; i < length; ++i) {
+        const char c = path[path_length - length + i];
+        if ((c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c) != extension[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Streaming conversion to the codec's 16 kHz mono: stereo is averaged, the rate is changed
+// by linear interpolation between consecutive input frames.
+class MonoResampler {
+public:
+    void Configure(uint32_t input_rate, uint8_t channels)
+    {
+        step_ = static_cast<double>(input_rate) / WAVESHARE_AUDIO_SAMPLE_RATE_HZ;
+        channels_ = channels == 0 ? 1 : channels;
+        phase_ = 0.0;
+        have_previous_ = false;
+    }
+
+    // Appends the converted samples of `frames` interleaved input frames to `out`.
+    void Process(const int16_t* input, size_t frames, std::vector<int16_t>* out)
+    {
+        for (size_t i = 0; i < frames; ++i) {
+            int32_t sum = 0;
+            for (uint8_t c = 0; c < channels_; ++c) {
+                sum += input[i * channels_ + c];
+            }
+            const int16_t sample = static_cast<int16_t>(sum / channels_);
+            if (!have_previous_) {
+                previous_ = sample;
+                have_previous_ = true;
+            }
+            // Output samples falling between previous_ (0) and sample (1).
+            while (phase_ < 1.0) {
+                out->push_back(static_cast<int16_t>(previous_ + (sample - previous_) * phase_));
+                phase_ += step_;
+            }
+            phase_ -= 1.0;
+            previous_ = sample;
+        }
+    }
+
+private:
+    double step_ = 1.0;
+    double phase_ = 0.0;
+    uint8_t channels_ = 1;
+    int16_t previous_ = 0;
+    bool have_previous_ = false;
+};
+
+}  // namespace
+
+void SetPaused(bool paused)
+{
+    s_paused.store(paused, std::memory_order_relaxed);
+}
+
+bool IsPaused()
+{
+    return s_paused.load(std::memory_order_relaxed);
+}
+
+esp_err_t PlayMediaFile(const char* path, const std::function<bool()>& cancelled,
+                        bool* stopped_early)
+{
+    auto should_stop = [&cancelled]() {
+        return s_stop_requested.load(std::memory_order_relaxed) || (cancelled && cancelled());
+    };
+    if (stopped_early != nullptr) {
+        *stopped_early = false;
+    }
+    if (path == nullptr) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_audio_simple_dec_type_t type = ESP_AUDIO_SIMPLE_DEC_TYPE_NONE;
+    if (HasExtension(path, ".mp3")) {
+        type = ESP_AUDIO_SIMPLE_DEC_TYPE_MP3;
+    } else if (HasExtension(path, ".wav")) {
+        type = ESP_AUDIO_SIMPLE_DEC_TYPE_WAV;
+    } else {
+        ESP_LOGW(kTag, "Unsupported audio format: %s", path);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+
+    AudioCodec* codec = BeginPlayback(path);
+    if (codec == nullptr) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    PlayingGuard playing_guard;
+    s_paused.store(false, std::memory_order_relaxed);
+
+    FILE* file = fopen(path, "rb");
+    if (file == nullptr) {
+        ESP_LOGW(kTag, "Cannot open %s", path);
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    esp_audio_simple_dec_cfg_t cfg = {
+        .dec_type = type,
+        .dec_cfg = nullptr,
+        .cfg_size = 0,
+        .use_frame_dec = false,
+    };
+    esp_audio_simple_dec_handle_t decoder = nullptr;
+    if (esp_audio_simple_dec_open(&cfg, &decoder) != ESP_AUDIO_ERR_OK || decoder == nullptr) {
+        fclose(file);
+        ESP_LOGW(kTag, "Cannot open the decoder for %s", path);
+        return ESP_FAIL;
+    }
+
+    constexpr size_t kInputBytes = 4096;
+    std::vector<uint8_t> input(kInputBytes);
+    std::vector<uint8_t> decoded(8192);
+    std::vector<int16_t> output;
+    output.reserve(4096);
+    MonoResampler resampler;
+    bool info_ready = false;
+    esp_err_t result = ESP_OK;
+    ESP_LOGI(kTag, "Media playback started: %s", path);
+
+    bool end_of_file = false;
+    while (!end_of_file && result == ESP_OK) {
+        const size_t read = fread(input.data(), 1, input.size(), file);
+        end_of_file = read < input.size();
+        esp_audio_simple_dec_raw_t raw = {
+            .buffer = input.data(),
+            .len = static_cast<uint32_t>(read),
+            .eos = end_of_file,
+            .consumed = 0,
+            .frame_recover = ESP_AUDIO_SIMPLE_DEC_RECOVERY_NONE,
+        };
+        do {
+            if (should_stop()) {
+                break;
+            }
+            esp_audio_simple_dec_out_t out = {
+                .buffer = decoded.data(),
+                .len = static_cast<uint32_t>(decoded.size()),
+                .needed_size = 0,
+                .decoded_size = 0,
+            };
+            const esp_audio_err_t ret = esp_audio_simple_dec_process(decoder, &raw, &out);
+            if (ret == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH) {
+                decoded.resize(out.needed_size);
+                continue;
+            }
+            if (ret != ESP_AUDIO_ERR_OK) {
+                ESP_LOGW(kTag, "Decode error %d in %s", static_cast<int>(ret), path);
+                result = ESP_FAIL;
+                break;
+            }
+            if (out.decoded_size > 0) {
+                if (!info_ready) {
+                    esp_audio_simple_dec_info_t info = {};
+                    if (esp_audio_simple_dec_get_info(decoder, &info) != ESP_AUDIO_ERR_OK ||
+                        info.bits_per_sample != 16 || info.channel == 0 || info.sample_rate == 0) {
+                        ESP_LOGW(kTag, "Unsupported audio stream in %s", path);
+                        result = ESP_ERR_NOT_SUPPORTED;
+                        break;
+                    }
+                    resampler.Configure(info.sample_rate, info.channel);
+                    info_ready = true;
+                    ESP_LOGI(kTag, "Stream: %u Hz, %u channel(s)", static_cast<unsigned>(info.sample_rate),
+                             static_cast<unsigned>(info.channel));
+                }
+                output.clear();
+                esp_audio_simple_dec_info_t info = {};
+                (void)esp_audio_simple_dec_get_info(decoder, &info);
+                const size_t frames = out.decoded_size / sizeof(int16_t) / std::max<uint8_t>(1, info.channel);
+                resampler.Process(reinterpret_cast<const int16_t*>(out.buffer), frames, &output);
+                for (size_t offset = 0; offset < output.size() && result == ESP_OK;) {
+                    while (s_paused.load(std::memory_order_relaxed) && !should_stop()) {
+                        vTaskDelay(pdMS_TO_TICKS(50));
+                    }
+                    if (should_stop()) {
+                        break;
+                    }
+                    const size_t batch = std::min(kChunkSamples, output.size() - offset);
+                    if (!codec->OutputData(output.data() + offset, batch)) {
+                        result = ESP_FAIL;
+                    }
+                    offset += batch;
+                }
+            }
+            if (raw.consumed == 0 && out.decoded_size == 0) {
+                break;  // needs more input
+            }
+            raw.buffer += raw.consumed;
+            raw.len -= raw.consumed;
+            raw.consumed = 0;
+        } while (raw.len > 0 && result == ESP_OK);
+        if (should_stop()) {
+            break;
+        }
+    }
+
+    esp_audio_simple_dec_close(decoder);
+    fclose(file);
+    s_paused.store(false, std::memory_order_relaxed);
+    const bool stopped = should_stop();
+    if (stopped_early != nullptr) {
+        *stopped_early = stopped;
+    }
+    ESP_LOGI(kTag, "Media playback finished: %s stopped=%d result=%s", path, stopped ? 1 : 0,
+             esp_err_to_name(result));
     return result;
 }
 

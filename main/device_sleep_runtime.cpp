@@ -168,7 +168,8 @@ device_sleep_service::BlockerReason GetAutoSleepBlocker(void*)
     // Clip playback runs with no user input for up to the clip's length -- both the
     // review-after-recording replay and the Details page's play action. Neither touches
     // recording state, so without this the sleep timer would keep counting through it.
-    if (playback_service::IsPlaying()) {
+    // A paused story does not count: the board may go to sleep on its pause.
+    if (playback_service::IsPlaying() && !playback_service::IsPaused()) {
         return device_sleep_service::BlockerReason::kAudioPlayback;
     }
 

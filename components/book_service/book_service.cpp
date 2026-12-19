@@ -262,6 +262,11 @@ void BookText::Reset()
     size_ = 0;
 }
 
+std::string DisplayNameForFile(const std::string& file_name)
+{
+    return DisplayNameFromFileName(file_name);
+}
+
 std::string BooksFolderPath()
 {
     return std::string(storage_service::MountPoint()) + "/" + kBooksFolderName;

@@ -1,6 +1,7 @@
 #ifndef PLAYBACK_SERVICE_H_
 #define PLAYBACK_SERVICE_H_
 
+#include <functional>
 #include <cstdint>
 
 #include "esp_err.h"
@@ -30,6 +31,18 @@ esp_err_t PlayFile(const char* path);
 // card. Blocks like PlayFile, and returns ESP_ERR_INVALID_STATE if the codec is
 // unavailable or playback is already running.
 esp_err_t PlayClip(const recording_service::RecordedClipPtr& clip);
+
+// Plays an MP3 or WAV file of any sample rate / channel count (decoded and converted to
+// the codec's 16 kHz mono on the fly), e.g. a story's sounds. Blocks like PlayFile.
+// `cancelled` (optional) is polled while playing: returning true stops like Stop(), with no
+// race against the start of playback. `stopped_early` (optional) is set when it was cut
+// short. OGG is not supported (ESP_ERR_NOT_SUPPORTED).
+esp_err_t PlayMediaFile(const char* path, const std::function<bool()>& cancelled,
+                        bool* stopped_early);
+
+// Pauses / resumes the file being played by PlayMediaFile (it keeps its place).
+void SetPaused(bool paused);
+bool IsPaused();
 
 }  // namespace playback_service
 

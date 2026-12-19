@@ -166,6 +166,134 @@ uint32_t LayoutReaderPage(std::string_view text,
     return static_cast<uint32_t>(pos);
 }
 
+namespace {
+
+// Cuts `text` (UTF-8) so that it plus "…" fits in max_width.
+std::string CutWithEllipsis(design::TypographyRole role, const std::string& text, int max_width)
+{
+    const std::string ellipsis = "…";
+    const int ellipsis_width = MeasureText(role, ellipsis);
+    std::string result;
+    size_t index = 0;
+    while (index < text.size()) {
+        size_t next = index + 1;
+        while (next < text.size() && (static_cast<unsigned char>(text[next]) & 0xC0) == 0x80) {
+            ++next;
+        }
+        const std::string candidate = result + text.substr(index, next - index);
+        if (MeasureText(role, candidate) + ellipsis_width > max_width) {
+            break;
+        }
+        result = candidate;
+        index = next;
+    }
+    while (!result.empty() && result.back() == ' ') {
+        result.pop_back();
+    }
+    return result + ellipsis;
+}
+
+// Wraps to at most `max_lines` lines that all fit the width (a word too long for one line,
+// or text left over, ends with "…").
+std::vector<std::string> WrapLimited(design::TypographyRole role, const std::string& text,
+                                     int width, size_t max_lines)
+{
+    std::vector<std::string> lines = WrapTextToWidth(role, text, width);
+    const bool cut = lines.size() > max_lines;
+    if (cut) {
+        lines.resize(max_lines);
+    }
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const bool last_cut = cut && i + 1 == lines.size();
+        if (last_cut || MeasureText(role, lines[i]) > width) {
+            lines[i] = CutWithEllipsis(role, lines[i], width);
+        }
+    }
+    return lines;
+}
+
+// Story box view: the picture at the top (it is 4:3, so it fills the width), the story's
+// title and state under it, and a reminder of the controls at the bottom.
+void DrawStoryView(uint8_t* framebuffer,
+                   int raw_width,
+                   int raw_height,
+                   int portrait_width,
+                   int portrait_height,
+                   const ReaderPageState& state)
+{
+    const int top = StatusBarHeight() + design::spacing::k8;
+    const int box_height = (portrait_width * 3) / 4;
+    int y = top;
+    if (state.picture && state.picture->width > 0) {
+        const ReaderPicture& picture = *state.picture;
+        const int x0 = (portrait_width - picture.width) / 2;
+        const int y0 = top + (box_height - picture.height) / 2;
+        const int stride = (picture.width + 7) / 8;
+        for (int py = 0; py < picture.height; ++py) {
+            const uint8_t* row = picture.bits.data() + static_cast<size_t>(py) * stride;
+            for (int px = 0; px < picture.width; ++px) {
+                if ((row[px / 8] >> (7 - (px % 8))) & 1) {
+                    DrawPortraitPixel(framebuffer, raw_width, raw_height, portrait_width,
+                                      portrait_height, x0 + px, y0 + py, true);
+                }
+            }
+        }
+        y = top + box_height;
+    } else {
+        // No picture for this step: a quiet frame so the screen does not look empty.
+        DrawRoundedPortraitBorder(framebuffer, raw_width, raw_height, portrait_width,
+                                  portrait_height,
+                                  {kLibrarySideInset, top, portrait_width - 2 * kLibrarySideInset,
+                                   box_height},
+                                  design::spacing::k16, 2, design::color::kBlack);
+        const char* listen = "Écoute…";
+        DrawTypographyText(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
+                           (portrait_width - MeasureText(kLibraryTitleRole, listen)) / 2,
+                           top + (box_height - LineHeight(kLibraryTitleRole)) / 2, listen,
+                           kLibraryTitleRole, design::color::kBlack);
+        y = top + box_height;
+    }
+
+    const int width = portrait_width - 2 * kLibrarySideInset;
+    y += design::spacing::k16;
+    for (const std::string& line : WrapLimited(kLibraryTitleRole, state.book_label, width, 2)) {
+        DrawTypographyText(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
+                           (portrait_width - MeasureText(kLibraryTitleRole, line)) / 2, y, line,
+                           kLibraryTitleRole, design::color::kBlack);
+        y += LineHeight(kLibraryTitleRole);
+    }
+    if (!state.page_label.empty()) {
+        y += design::spacing::k8;
+        DrawTypographyText(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
+                           (portrait_width - MeasureText(kMessageRole, state.page_label)) / 2, y,
+                           state.page_label, kMessageRole, design::color::kBlack);
+    }
+
+    // Controls reminder, one short line each, at the bottom.
+    std::vector<std::string> hints;
+    size_t start = 0;
+    while (start < state.story_hint.size()) {
+        size_t end = state.story_hint.find('\n', start);
+        if (end == std::string::npos) {
+            end = state.story_hint.size();
+        }
+        hints.push_back(state.story_hint.substr(start, end - start));
+        start = end + 1;
+    }
+    const int hint_height = LineHeight(kInfoRole) + kLineGap;
+    int hint_y = portrait_height - design::spacing::k16 - static_cast<int>(hints.size()) * hint_height;
+    FillPortraitRect(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
+                     {kLibrarySideInset, hint_y - design::spacing::k8, width, 1},
+                     design::color::kBlack);
+    for (const std::string& hint : hints) {
+        DrawTypographyText(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
+                           kLibrarySideInset, hint_y, hint, kInfoRole, design::color::kBlack);
+        hint_y += hint_height;
+    }
+}
+
+}  // namespace
+
 int ReaderLibraryVisibleRows(int portrait_width, int portrait_height)
 {
     (void)portrait_width;
@@ -194,6 +322,11 @@ void DrawReaderPage(uint8_t* framebuffer,
                      design::color::kWhite);
     DrawStatusBar(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
                   status_bar_state);
+
+    if (state.mode == ReaderPageMode::kStory) {
+        DrawStoryView(framebuffer, raw_width, raw_height, portrait_width, portrait_height, state);
+        return;
+    }
 
     if (state.mode == ReaderPageMode::kReading) {
         const ReaderTextMetrics metrics =

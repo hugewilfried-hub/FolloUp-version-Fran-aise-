@@ -2,6 +2,7 @@
 #define EPAPER_UI_READER_PAGE_H_
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -56,6 +57,14 @@ uint32_t LayoutReaderPage(std::string_view text,
 enum class ReaderPageMode : uint8_t {
     kLibrary = 0,  // list of books (with the global footer)
     kReading,      // a page of a book, full screen
+    kStory,        // story box: a story's picture and its controls, full screen
+};
+
+// Black-and-white picture (1 = black), rows packed MSB first.
+struct ReaderPicture {
+    int width = 0;
+    int height = 0;
+    std::vector<uint8_t> bits;
 };
 
 struct ReaderPageLine {
@@ -82,6 +91,10 @@ struct ReaderPageState {
     std::vector<ReaderPageLine> lines = {};
     std::string book_label = {};
     std::string page_label = {};
+
+    // Story (book_label = story title, page_label = status such as "Pause")
+    std::shared_ptr<const ReaderPicture> picture = {};
+    std::string story_hint = {};
 
     bool operator==(const ReaderPageState& other) const = default;
 };

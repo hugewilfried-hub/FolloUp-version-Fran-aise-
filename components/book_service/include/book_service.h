@@ -58,6 +58,10 @@ private:
 // Full path of the books folder on the SD card ("/sdcard/Livres").
 std::string BooksFolderPath();
 
+// UTF-8 name for the screen from a FAT file name (code page 437), without extension and
+// with '_' shown as spaces. Shared with the story box.
+std::string DisplayNameForFile(const std::string& file_name);
+
 // Lists the books, sorted by name. Creates the folder when it does not exist yet.
 // Returns ESP_ERR_INVALID_STATE when the SD card is not mounted (absent, or lent to USB).
 esp_err_t ListBooks(std::vector<BookEntry>* books);

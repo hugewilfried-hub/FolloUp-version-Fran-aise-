@@ -36,6 +36,7 @@
 #include "sdkconfig.h"
 #include "power_menu_runtime.h"
 #include "reader_page_runtime.h"
+#include "story_page_runtime.h"
 #include "sleep_preferences.h"
 #include "sound_preferences.h"
 #include "settings_page_runtime.h"
@@ -282,6 +283,25 @@ esp_err_t ShowReaderScreen(display_service::RefreshMode refresh_mode)
     }
     return display_service::SetCurrentScreen(display_service::ScreenId::kReader, refresh_mode,
                                              "show_reader_screen");
+}
+
+esp_err_t ShowStoriesScreen(display_service::RefreshMode refresh_mode)
+{
+    SyncStatusBarState("show_stories_screen");
+    page_input_runtime::ResetFocusForScreen(display_service::ScreenId::kStories);
+    footer_runtime::SetLayoutState(FooterLayoutForScreen(display_service::ScreenId::kStories));
+    footer_runtime::SetProjectionState(
+        page_input_runtime::BuildFooterProjectionForScreen(display_service::ScreenId::kStories));
+    const esp_err_t footer_err = footer_runtime::UpdateDisplayState();
+    if (footer_err != ESP_OK && footer_err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(kTag, "Footer sync before stories screen failed: %s", esp_err_to_name(footer_err));
+    }
+    const esp_err_t page_err = story_page_runtime::UpdateDisplayState();
+    if (page_err != ESP_OK && page_err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(kTag, "Story page sync before show failed: %s", esp_err_to_name(page_err));
+    }
+    return display_service::SetCurrentScreen(display_service::ScreenId::kStories, refresh_mode,
+                                             "show_stories_screen");
 }
 
 esp_err_t ShowSummarizeScreen(display_service::RefreshMode refresh_mode)
@@ -724,6 +744,13 @@ bool HandleDashboardMenuItem(int menu_index, void*)
         const esp_err_t err = ShowReaderScreen(display_service::RefreshMode::kFull);
         if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
             ESP_LOGW(kTag, "Show reader screen failed: %s", esp_err_to_name(err));
+        }
+        return true;
+    }
+    if (menu_index == static_cast<int>(epaper_ui::DashboardMenuItem::kStories)) {
+        const esp_err_t err = ShowStoriesScreen(display_service::RefreshMode::kFull);
+        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+            ESP_LOGW(kTag, "Show stories screen failed: %s", esp_err_to_name(err));
         }
         return true;
     }
@@ -1319,6 +1346,11 @@ void HandleBackButton()
     if (screen == display_service::ScreenId::kHome ||
         screen == display_service::ScreenId::kOnboarding ||
         screen == display_service::ScreenId::kLockScreen) {
+        return;
+    }
+    // In a story, BOOT is the story's own Home button (holding DOWN still quits it).
+    if (screen == display_service::ScreenId::kStories && story_page_runtime::IsPlaying()) {
+        story_page_runtime::PressHome();
         return;
     }
     // Same as holding DOWN: leaves an entered list, a selection, or the open book.

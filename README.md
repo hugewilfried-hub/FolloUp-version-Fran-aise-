@@ -25,6 +25,49 @@ L'écran e-paper s'y prête bien : il ne consomme rien quand il affiche une page
 - Pour ajouter des livres : Réglages → Activer l'OTG, la carte SD apparaît comme une clé USB sur l'ordinateur.
 - Seuls les livres **sans DRM** peuvent être lus, par exemple ceux du Projet Gutenberg ou d'« Ebooks libres et gratuits ».
 
+## 🎧 Boîte à histoires
+
+Une boîte à histoires interactive, dans l'esprit des conteuses pour enfants : l'enfant écoute une histoire, regarde son image à l'écran et choisit lui-même la suite avec les boutons.
+
+### Ce qu'il faut savoir
+
+- Un bouton **« Histoires »** sur l'accueil ouvre la liste des histoires.
+- Les histoires sont des **packs au format STUdio**, le format ouvert de la communauté (créé par le logiciel libre [STUdio](https://github.com/marian-m12l/studio)). Un pack est un fichier `.zip` qui contient un fichier `story.json` (le déroulé de l'histoire et ses choix) et un dossier `assets` (les images et les sons).
+- Le son sort par le **haut-parleur de la carte**. La carte n'a pas de prise casque, et sa puce ne gère pas les casques Bluetooth audio.
+- Les images (prévues en couleur, 320 × 240) sont affichées en **noir et blanc tramé** sur l'écran e-paper.
+
+### Ajouter une histoire
+
+1. Créez le dossier **`Histoires`** à la racine de la carte SD, s'il n'existe pas encore. Il est aussi créé tout seul à la première ouverture de l'écran « Histoires ».
+2. Copiez le pack **`.zip`** dans ce dossier, tel quel. C'est le plus rapide : un seul gros fichier se copie en quelques secondes.
+3. Pour copier, au choix :
+   - **lecteur de carte SD** (le plus rapide) : éteignez la carte (PWR maintenu, puis « Éteindre »), retirez la carte microSD, copiez, éjectez-la proprement, puis remettez-la ;
+   - **OTG** : Réglages → Activer l'OTG. La carte SD apparaît comme une clé USB, mais la copie est lente (environ 1 Mo/s).
+4. Ouvrez « Histoires » : un pack pas encore ouvert porte le badge **« Nouvelle »**.
+
+**À la première ouverture**, la carte décompresse le `.zip` dans un dossier du même nom, une seule fois. Cela prend environ une minute pour 50 à 100 Mo, selon la carte SD, et un pourcentage s'affiche pendant ce temps. Le `.zip` est gardé. Si l'installation est coupée, elle reprend simplement du début à l'ouverture suivante.
+
+Vous pouvez aussi décompresser le pack sur l'ordinateur et copier le **dossier** dans `Histoires`. Il faut que `story.json` soit directement dans ce dossier, à côté de `assets`. Attention : un dossier de centaines de petits fichiers se copie beaucoup plus lentement qu'un seul `.zip`.
+
+### Commandes pendant une histoire
+
+| Bouton | Action |
+| --- | --- |
+| Bascule haut / bas | Choisir parmi les propositions (quand l'histoire offre un choix) |
+| FN, appui court | Valider le choix ou passer à la suite ; reprendre après une pause |
+| FN, appui long | Mettre en pause ou reprendre |
+| BOOT, appui court | Retour, comme le bouton « maison » d'une conteuse |
+| Bascule bas, maintenue | Quitter l'histoire et revenir à la liste |
+
+Le bas de l'écran rappelle les boutons utilisables à chaque étape. Beaucoup d'étapes s'enchaînent toutes seules à la fin du son.
+
+### Limites
+
+- Sons acceptés : **MP3** et **WAV**. Les sons **OGG** ne sont pas lus : convertissez-les en MP3 dans STUdio.
+- Images acceptées : PNG, JPEG (sauf JPEG « progressif ») et BMP.
+- Les packs **protégés** achetés sur une boutique officielle ne sont pas lisibles. Seuls les packs au format STUdio ouvert fonctionnent, par exemple ceux que vous créez vous-même avec STUdio.
+- Pendant la lecture, la carte ne se met pas en veille. En pause, elle peut s'endormir selon le délai choisi dans Réglages.
+
 ## Autres nouveautés
 
 - **Sélection multiple** dans Notes (notes et idées) et Tâches : dans le menu d'un élément, « Sélectionner plusieurs », puis FN pour cocher et appui long sur FN pour marquer terminées, convertir en tâches ou supprimer (avec confirmation).
@@ -38,11 +81,11 @@ L'écran e-paper s'y prête bien : il ne consomme rien quand il affiche une page
 
 | Commande | Action |
 | --- | --- |
-| Bascule haut / bas | Déplacer la sélection ; tourner les pages dans un livre |
-| Bascule bas, maintenue | Sortir d'une liste, d'une sélection ou d'un livre |
+| Bascule haut / bas | Déplacer la sélection ; tourner les pages dans un livre ; choisir dans une histoire |
+| Bascule bas, maintenue | Sortir d'une liste, d'une sélection, d'un livre ou d'une histoire |
 | Bascule centre (FN), appui court | Valider |
-| FN, appui long | Menu d'un livre, ou actions sur la sélection |
-| BOOT, appui court | **Retour** (ferme le menu, sort de la liste, sinon accueil) ; réveille la carte |
+| FN, appui long | Menu d'un livre, actions sur la sélection ; pause dans une histoire |
+| BOOT, appui court | **Retour** (ferme le menu, sort de la liste, sinon accueil ; « maison » dans une histoire) ; réveille la carte |
 | BOOT, maintenu | Enregistrer : l'enregistrement s'arrête au relâchement |
 | PWR, appui court | Verrouiller ou déverrouiller l'écran |
 | PWR, maintenu ~1 s | Menu Alimentation : redémarrer, éteindre |
