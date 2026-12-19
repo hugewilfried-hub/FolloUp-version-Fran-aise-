@@ -28,8 +28,7 @@ L'écran e-paper s'y prête bien : il ne consomme rien quand il affiche une page
 ## Autres nouveautés
 
 - **Sélection multiple** dans Notes (notes et idées) et Tâches : dans le menu d'un élément, « Sélectionner plusieurs », puis FN pour cocher et appui long sur FN pour marquer terminées, convertir en tâches ou supprimer (avec confirmation).
-- **Menu Alimentation** : un appui long sur PWR propose de mettre en veille, redémarrer ou éteindre.
-- **Écran de veille** : « Mettre en veille » affiche un écran noir avec « En veille », l'heure de mise en veille, la date et comment réveiller la carte.
+- **Menu Alimentation** : un appui long sur PWR propose de redémarrer ou d'éteindre la carte.
 - **Écran « Éteint »** : à l'arrêt depuis le menu Alimentation, l'écran affiche « Éteint », l'heure, la date et comment rallumer la carte ; l'e-paper le garde sans courant.
 - **Délai de mise en veille réglable** dans Réglages : 1, 3, 5, 10 ou 30 minutes, ou jamais.
 - **Réveil par mouvement** au choix dans Réglages (éteint par défaut : seuls les boutons réveillent la carte).
@@ -46,7 +45,7 @@ L'écran e-paper s'y prête bien : il ne consomme rien quand il affiche une page
 | BOOT, appui court | **Retour** (ferme le menu, sort de la liste, sinon accueil) ; réveille la carte |
 | BOOT, maintenu | Enregistrer : l'enregistrement s'arrête au relâchement |
 | PWR, appui court | Verrouiller ou déverrouiller l'écran |
-| PWR, maintenu ~1 s | Menu Alimentation : veille, redémarrer, éteindre |
+| PWR, maintenu ~1 s | Menu Alimentation : redémarrer, éteindre |
 | PWR, maintenu 6 s | Coupure matérielle |
 
 Matériel : [Waveshare ESP32-S3-ePaper-3.97](https://docs.waveshare.com/ESP32-S3-ePaper-3.97), avec une carte microSD (32 Go en FAT32 testée). Compilation avec ESP-IDF v5.5.

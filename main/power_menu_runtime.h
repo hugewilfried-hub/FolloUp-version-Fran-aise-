@@ -3,12 +3,12 @@
 
 #include "esp_err.h"
 
-// Menu opened by a long press on the power key: sleep now, restart, or shut down.
+// Menu opened by a long press on the power key: restart or shut down.
 namespace power_menu_runtime {
 
 enum class Selection {
     kNotMine,   // the submitted select modal was not the power menu
-    kHandled,   // sleep, restart or cancel: nothing more to do
+    kHandled,   // restart, or closed without a choice: nothing more to do
     kShutdown,  // the caller runs its deferred shutdown sequence
 };
 
