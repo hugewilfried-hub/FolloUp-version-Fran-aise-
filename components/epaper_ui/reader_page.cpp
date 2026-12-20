@@ -59,8 +59,21 @@ int LibraryListTop()
 ReaderTextMetrics ReaderTextMetricsFor(int portrait_width, int portrait_height, ReaderTextSize size)
 {
     ReaderTextMetrics metrics = {};
-    metrics.role = size == ReaderTextSize::kLarge ? design::TypographyRole::kBodyLarge
-                                                  : design::TypographyRole::kBody;
+    switch (size) {
+        case ReaderTextSize::kSmall:
+            metrics.role = design::TypographyRole::kBodySmall;
+            break;
+        case ReaderTextSize::kLarge:
+            metrics.role = design::TypographyRole::kBodyLarge;
+            break;
+        case ReaderTextSize::kXLarge:
+            metrics.role = design::TypographyRole::kBodyXLarge;
+            break;
+        case ReaderTextSize::kNormal:
+        default:
+            metrics.role = design::TypographyRole::kBody;
+            break;
+    }
     metrics.left = kSideInset;
     metrics.top = StatusBarHeight() + kTopGap;
     metrics.width = std::max(0, portrait_width - (2 * kSideInset));

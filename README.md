@@ -19,11 +19,25 @@ Modifications par rapport à l'original :
 L'écran e-paper s'y prête bien : il ne consomme rien quand il affiche une page et se lit comme du papier.
 
 - Un bouton **« Livres »** sur l'accueil ouvre une bibliothèque : les fichiers **EPUB** et **TXT** du dossier `Livres` de la carte SD, avec le pourcentage lu de chaque livre (« Lu » quand il est terminé).
-- **HAUT / BAS** pour tourner les pages, **FN** pour le menu de lecture : taille du texte (normale ou grande), revenir au début, bibliothèque, supprimer le livre.
+- **HAUT / BAS** pour tourner les pages, **FN** pour le menu « Lecture » (détails ci-dessous).
 - **Appui long sur FN** sur un livre de la liste : reprendre, reprendre depuis le début, marquer comme lu ou non lu, supprimer, ou sélectionner plusieurs livres pour les supprimer d'un coup.
 - La **page où l'on s'est arrêté** est gardée en mémoire, même après un redémarrage.
 - Pour ajouter des livres : Réglages → Activer l'OTG, la carte SD apparaît comme une clé USB sur l'ordinateur.
 - Seuls les livres **sans DRM** peuvent être lus, par exemple ceux du Projet Gutenberg ou d'« Ebooks libres et gratuits ».
+
+### Le menu « Lecture » (FN pendant la lecture)
+
+| Ligne | Ce qu'elle fait |
+| --- | --- |
+| **Chapitres** | Liste des chapitres, avec celui en cours de lecture déjà choisi : FN pour y aller. Pour un EPUB, c'est le sommaire du livre ; pour un TXT, les lignes qui commencent par « Chapitre », « Partie », « Prologue »… La ligne n'apparaît pas si le livre n'a pas de chapitres. |
+| **Marquer cette page** | Pose un marque-page. En bas de l'écran, la page affiche alors « Marque-page · 12 / 300 ». Sur une page marquée, la ligne devient **Retirer le marque-page**. |
+| **Marque-pages (n)** | Liste des marque-pages du livre (« p. 12 · début du texte… ») : FN pour y aller. La dernière ligne, **Supprimer un marque-page**, ouvre « Supprimer lequel ? » : choisissez-en un (la liste se rouvre pour en supprimer un autre, BOOT pour arrêter), ou **Tout supprimer**. Jusqu'à 20 marque-pages par livre, gardés après un redémarrage. |
+| **Taille du texte** | Petit, Normal, Grand ou Très grand. La lecture reprend au même endroit et le choix est gardé. |
+| **Revenir au début** | Retour à la première page. |
+| **Bibliothèque** | Retour à la liste des livres. |
+| **Supprimer ce livre** | Supprime le fichier de la carte SD (avec confirmation). |
+
+Quand un menu a plus de lignes qu'il ne peut en afficher, un petit **ascenseur** apparaît à droite : la partie noire montre la portion de la liste visible.
 
 ## 🎧 Boîte à histoires
 
@@ -119,6 +133,7 @@ Sur l'écran du code, **FN appui long** → « Tout effacer et choisir un code �
 - **Réveil par mouvement** au choix dans Réglages (éteint par défaut : seuls les boutons réveillent la carte).
 - **Barre de progression des tâches** plus grande sur l'accueil.
 - **Journal intime** : voir la section plus haut.
+- **Ascenseur** dans les menus qui ont des lignes cachées.
 
 ## Commandes de cette version
 

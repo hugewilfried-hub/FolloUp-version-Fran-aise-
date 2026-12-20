@@ -326,7 +326,156 @@ std::string ResolvePath(const std::string& base_folder, const std::string& href)
 
 }  // namespace
 
-esp_err_t AppendEpubText(FILE* file, BookTextBuilder* builder)
+// Plain text of a TOC label: tags removed, common entities decoded, spaces collapsed.
+std::string CleanLabel(std::string_view raw)
+{
+    std::string out;
+    bool in_tag = false;
+    bool space = false;
+    for (size_t i = 0; i < raw.size(); ++i) {
+        const char c = raw[i];
+        if (in_tag) {
+            in_tag = c != '>';
+            continue;
+        }
+        if (c == '<') {
+            in_tag = true;
+            continue;
+        }
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') {
+            space = !out.empty();
+            continue;
+        }
+        if (space) {
+            out.push_back(' ');
+            space = false;
+        }
+        if (c == '&') {
+            const size_t semi = raw.find(';', i);
+            if (semi != std::string_view::npos && semi - i <= 10) {
+                const std::string_view entity = raw.substr(i + 1, semi - i - 1);
+                uint32_t code = 0;
+                if (entity == "amp") {
+                    code = '&';
+                } else if (entity == "lt") {
+                    code = '<';
+                } else if (entity == "gt") {
+                    code = '>';
+                } else if (entity == "quot") {
+                    code = '"';
+                } else if (entity == "apos") {
+                    code = '\'';
+                } else if (entity == "nbsp") {
+                    code = ' ';
+                } else if (!entity.empty() && entity[0] == '#') {
+                    const bool hex = entity.size() > 1 && (entity[1] == 'x' || entity[1] == 'X');
+                    code = static_cast<uint32_t>(std::strtoul(
+                        std::string(entity.substr(hex ? 2 : 1)).c_str(), nullptr, hex ? 16 : 10));
+                }
+                if (code != 0) {
+                    if (code < 0x80) {
+                        out.push_back(static_cast<char>(code));
+                    } else if (code < 0x800) {
+                        out.push_back(static_cast<char>(0xC0 | (code >> 6)));
+                        out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+                    } else if (code < 0x10000) {
+                        out.push_back(static_cast<char>(0xE0 | (code >> 12)));
+                        out.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+                        out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+                    }
+                    i = semi;
+                    continue;
+                }
+            }
+        }
+        out.push_back(c);
+    }
+    return out;
+}
+
+std::string WithoutFragment(const std::string& href)
+{
+    const size_t hash = href.find('#');
+    return hash == std::string::npos ? href : href.substr(0, hash);
+}
+
+struct TocEntry {
+    std::string path;  // resolved, without fragment
+    std::string title;
+};
+
+// EPUB 3 navigation document: the links of its <nav epub:type="toc">.
+void ParseNavToc(std::string_view nav, const std::string& folder, std::vector<TocEntry>* toc)
+{
+    size_t start = nav.find("epub:type=\"toc\"");
+    if (start == std::string_view::npos) {
+        start = nav.find("<nav");
+    }
+    if (start == std::string_view::npos) {
+        return;
+    }
+    size_t end = nav.find("</nav", start);
+    if (end == std::string_view::npos) {
+        end = nav.size();
+    }
+    const std::string_view block = nav.substr(start, end - start);
+    size_t pos = 0;
+    while ((pos = block.find("<a", pos)) != std::string_view::npos) {
+        const size_t tag_end = block.find('>', pos);
+        const size_t close = tag_end == std::string_view::npos ? std::string_view::npos
+                                                               : block.find("</a>", tag_end);
+        if (close == std::string_view::npos) {
+            break;
+        }
+        const std::string href = Attribute(block.substr(pos, tag_end - pos + 1), "href");
+        const std::string title = CleanLabel(block.substr(tag_end + 1, close - tag_end - 1));
+        if (!href.empty() && !title.empty()) {
+            toc->push_back({ResolvePath(folder, DecodeUrl(WithoutFragment(href))), title});
+        }
+        pos = close + 4;
+    }
+}
+
+// EPUB 2 NCX: each navPoint's <text> label followed by its <content src>.
+void ParseNcxToc(std::string_view ncx, const std::string& folder, std::vector<TocEntry>* toc)
+{
+    size_t pos = 0;
+    while ((pos = ncx.find("<navLabel", pos)) != std::string_view::npos) {
+        const size_t text_start = ncx.find("<text", pos);
+        const size_t text_open_end =
+            text_start == std::string_view::npos ? std::string_view::npos : ncx.find('>', text_start);
+        const size_t text_end = text_open_end == std::string_view::npos
+                                    ? std::string_view::npos
+                                    : ncx.find("</text", text_open_end);
+        const size_t content = text_end == std::string_view::npos ? std::string_view::npos
+                                                                  : ncx.find("<content", text_end);
+        if (content == std::string_view::npos) {
+            break;
+        }
+        const size_t content_end = ncx.find('>', content);
+        if (content_end == std::string_view::npos) {
+            break;
+        }
+        const std::string src = Attribute(ncx.substr(content, content_end - content + 1), "src");
+        const std::string title =
+            CleanLabel(ncx.substr(text_open_end + 1, text_end - text_open_end - 1));
+        if (!src.empty() && !title.empty()) {
+            toc->push_back({ResolvePath(folder, DecodeUrl(WithoutFragment(src))), title});
+        }
+        pos = content_end + 1;
+    }
+}
+
+bool SamePath(const std::string& a, const std::string& b)
+{
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+               return std::tolower(static_cast<unsigned char>(x)) ==
+                      std::tolower(static_cast<unsigned char>(y));
+           });
+}
+
+esp_err_t AppendEpubText(FILE* file, BookTextBuilder* builder, std::vector<BookChapter>* chapters)
 {
     std::vector<ZipEntry> entries;
     esp_err_t err = ReadCentralDirectory(file, &entries);
@@ -366,11 +515,25 @@ esp_err_t AppendEpubText(FILE* file, BookTextBuilder* builder)
     struct ManifestItem {
         std::string id;
         std::string href;
+        std::string media_type;
+        std::string properties;
     };
     std::vector<ManifestItem> manifest;
     ForEachTag(package, "item", [&manifest](std::string_view tag) {
-        manifest.push_back({Attribute(tag, "id"), Attribute(tag, "href")});
+        manifest.push_back({Attribute(tag, "id"), Attribute(tag, "href"),
+                            Attribute(tag, "media-type"), Attribute(tag, "properties")});
     });
+    // Table of contents: the EPUB 3 nav document, else the EPUB 2 NCX.
+    std::string nav_path;
+    std::string ncx_path;
+    for (const ManifestItem& item : manifest) {
+        if (nav_path.empty() && item.properties.find("nav") != std::string::npos) {
+            nav_path = ResolvePath(opf_folder, DecodeUrl(item.href));
+        }
+        if (ncx_path.empty() && item.media_type == "application/x-dtbncx+xml") {
+            ncx_path = ResolvePath(opf_folder, DecodeUrl(item.href));
+        }
+    }
     std::vector<std::string> spine_paths;
     ForEachTag(package, "itemref", [&](std::string_view tag) {
         const std::string idref = Attribute(tag, "idref");
@@ -382,6 +545,24 @@ esp_err_t AppendEpubText(FILE* file, BookTextBuilder* builder)
         }
     });
     buffer.reset();
+
+    std::vector<TocEntry> toc;
+    for (const bool nav : {true, false}) {
+        const std::string& toc_path = nav ? nav_path : ncx_path;
+        const ZipEntry* toc_entry = toc_path.empty() ? nullptr : FindEntry(entries, toc_path);
+        if (!toc.empty() || toc_entry == nullptr || Extract(file, *toc_entry, &buffer, &size) != ESP_OK) {
+            continue;
+        }
+        const size_t toc_slash = toc_path.rfind('/');
+        const std::string toc_folder = toc_slash == std::string::npos ? "" : toc_path.substr(0, toc_slash);
+        if (nav) {
+            ParseNavToc(std::string_view(buffer.get(), size), toc_folder, &toc);
+        } else {
+            ParseNcxToc(std::string_view(buffer.get(), size), toc_folder, &toc);
+        }
+        buffer.reset();
+    }
+
     if (spine_paths.empty()) {
         ESP_LOGW(kTag, "Empty spine");
         return ESP_ERR_NOT_FOUND;
@@ -391,7 +572,7 @@ esp_err_t AppendEpubText(FILE* file, BookTextBuilder* builder)
         ESP_LOGW(kTag, "Book has META-INF/encryption.xml: may be DRM-protected");
     }
 
-    int chapters = 0;
+    int read_chapters = 0;
     for (const std::string& path : spine_paths) {
         const ZipEntry* chapter = FindEntry(entries, path);
         if (chapter == nullptr) {
@@ -401,16 +582,29 @@ esp_err_t AppendEpubText(FILE* file, BookTextBuilder* builder)
         if (Extract(file, *chapter, &buffer, &size) != ESP_OK) {
             continue;
         }
+        const uint32_t before = static_cast<uint32_t>(builder->size());
         AppendHtmlText(buffer.get(), size, builder);
         buffer.reset();
-        ++chapters;
+        if (chapters != nullptr && builder->size() > before) {
+            if (toc.empty()) {
+                chapters->push_back({std::string(), before});  // title: its first line
+            } else {
+                for (const TocEntry& entry : toc) {
+                    if (SamePath(entry.path, path)) {
+                        chapters->push_back({entry.title, before});
+                        break;
+                    }
+                }
+            }
+        }
+        ++read_chapters;
         if (builder->truncated() || builder->failed()) {
             break;
         }
     }
-    ESP_LOGI(kTag, "Read %d/%u chapters, %u bytes of text", chapters,
+    ESP_LOGI(kTag, "Read %d/%u chapters, %u bytes of text", read_chapters,
              static_cast<unsigned>(spine_paths.size()), static_cast<unsigned>(builder->size()));
-    return chapters > 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
+    return read_chapters > 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
 }  // namespace book_service

@@ -53,6 +53,9 @@ enum class Mode : uint8_t {
 };
 
 enum class MenuAction : uint8_t {
+    kChapters,
+    kBookmarkToggle,
+    kBookmarks,
     kTextSize,
     kStart,
     kLibrary,
@@ -67,6 +70,24 @@ enum class MenuKind : uint8_t {
     kBook,           // long press on a book in the library
     kBatch,          // long press while selecting several books
     kConfirmBatchDelete,
+    kTextSizes,      // choose the text size (s_size_choices)
+    kChapters,       // jump to a chapter (book's table of contents)
+    kBookmarks,      // jump to a bookmark (s_bookmarks), last row: delete one
+    kDeleteBookmark, // which bookmark to delete (s_bookmarks), last row: delete all
+};
+
+constexpr size_t kMaxBookmarks = 20;
+constexpr size_t kMenuLabelChars = 34;
+
+struct SizeChoice {
+    epaper_ui::ReaderTextSize size;
+    const char* label;
+};
+constexpr SizeChoice kSizeChoices[] = {
+    {epaper_ui::ReaderTextSize::kSmall, "Petit"},
+    {epaper_ui::ReaderTextSize::kNormal, "Normal"},
+    {epaper_ui::ReaderTextSize::kLarge, "Grand"},
+    {epaper_ui::ReaderTextSize::kXLarge, "Très grand"},
 };
 
 enum class BookAction : uint8_t {
@@ -109,6 +130,8 @@ uint32_t s_generation = 0;
 std::atomic<bool> s_worker_active{false};
 
 std::vector<MenuAction> s_menu_actions;
+// Bookmarks of the open book: text offsets of the marked pages, in reading order.
+std::vector<uint32_t> s_bookmarks;
 MenuKind s_menu_kind = MenuKind::kNone;
 int s_delete_index = -1;
 std::vector<BookAction> s_book_actions;
@@ -174,8 +197,9 @@ void LoadTextSizeLocked()
         return;
     }
     s_text_size_loaded = true;
-    s_text_size = ReadU32(kTextSizeKey, 0) == 1 ? epaper_ui::ReaderTextSize::kLarge
-                                                : epaper_ui::ReaderTextSize::kNormal;
+    const uint32_t stored = ReadU32(kTextSizeKey, 0);
+    s_text_size = stored <= 3 ? static_cast<epaper_ui::ReaderTextSize>(stored)
+                              : epaper_ui::ReaderTextSize::kNormal;
 }
 
 int ProgressPercentLocked()
@@ -204,6 +228,48 @@ void SaveBookmarkLocked()
         s_progress[static_cast<size_t>(s_book_index)] = percent;
     }
     s_turns_since_save = 0;
+}
+
+std::vector<uint32_t> LoadBookmarks(const std::string& file_name)
+{
+    std::vector<uint32_t> marks;
+    nvs_handle_t handle = 0;
+    if (nvs_open(kNvsNamespace, NVS_READONLY, &handle) != ESP_OK) {
+        return marks;
+    }
+    size_t length = 0;
+    const std::string key = BookKey('m', file_name);
+    if (nvs_get_blob(handle, key.c_str(), nullptr, &length) == ESP_OK && length > 0 &&
+        length % sizeof(uint32_t) == 0 && length <= kMaxBookmarks * sizeof(uint32_t)) {
+        marks.resize(length / sizeof(uint32_t));
+        if (nvs_get_blob(handle, key.c_str(), marks.data(), &length) != ESP_OK) {
+            marks.clear();
+        }
+    }
+    nvs_close(handle);
+    std::sort(marks.begin(), marks.end());
+    return marks;
+}
+
+void SaveBookmarksLocked()
+{
+    if (s_book_index < 0 || s_book_index >= static_cast<int>(s_books.size())) {
+        return;
+    }
+    nvs_handle_t handle = 0;
+    if (nvs_open(kNvsNamespace, NVS_READWRITE, &handle) != ESP_OK) {
+        return;
+    }
+    const std::string key = BookKey('m', s_books[static_cast<size_t>(s_book_index)].file_name);
+    esp_err_t err = s_bookmarks.empty()
+                        ? nvs_erase_key(handle, key.c_str())
+                        : nvs_set_blob(handle, key.c_str(), s_bookmarks.data(),
+                                       s_bookmarks.size() * sizeof(uint32_t));
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+        ESP_LOGW(kTag, "Bookmarks save failed: %s", esp_err_to_name(err));
+    }
+    (void)nvs_commit(handle);
+    nvs_close(handle);
 }
 
 // ---- Helpers ---------------------------------------------------------------------------
@@ -313,6 +379,55 @@ void ReloadLibraryLocked()
     s_window_first = 0;
 }
 
+// Text range [start, end) of the current page.
+std::pair<uint32_t, uint32_t> CurrentPageRangeLocked()
+{
+    if (s_page_starts.empty()) {
+        return {0, 0};
+    }
+    const uint32_t start = s_page_starts[static_cast<size_t>(s_page)];
+    const uint32_t end = s_page + 1 < static_cast<int>(s_page_starts.size())
+                             ? s_page_starts[static_cast<size_t>(s_page + 1)]
+                             : static_cast<uint32_t>(s_text.size()) + 1;
+    return {start, end};
+}
+
+// Index in s_bookmarks of a bookmark on the current page, or -1.
+int CurrentPageBookmarkLocked()
+{
+    const auto [start, end] = CurrentPageRangeLocked();
+    for (size_t i = 0; i < s_bookmarks.size(); ++i) {
+        if (s_bookmarks[i] >= start && s_bookmarks[i] < end) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+bool PageHasBookmarkLocked()
+{
+    return CurrentPageBookmarkLocked() >= 0;
+}
+
+// UTF-8-safe cut to `max_chars` characters, with an ellipsis.
+std::string ShortLabel(const std::string& text, size_t max_chars)
+{
+    size_t chars = 0;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80) {
+            if (chars == max_chars) {
+                std::string cut = text.substr(0, i);
+                while (!cut.empty() && cut.back() == ' ') {
+                    cut.pop_back();
+                }
+                return cut + "…";
+            }
+            ++chars;
+        }
+    }
+    return text;
+}
+
 epaper_ui::ReaderPageState BuildLibraryStateLocked()
 {
     epaper_ui::ReaderPageState state = {};
@@ -392,8 +507,9 @@ epaper_ui::ReaderPageState BuildReadingStateLocked()
         state.lines.push_back({std::string(text.substr(line.start, line.length)), line.indent});
     }
 
-    char page_label[32] = {};
-    std::snprintf(page_label, sizeof(page_label), "%d / %d", s_page + 1,
+    char page_label[48] = {};
+    std::snprintf(page_label, sizeof(page_label), "%s%d / %d",
+                  PageHasBookmarkLocked() ? "Marque-page · " : "", s_page + 1,
                   static_cast<int>(s_page_starts.size()));
     state.page_label = page_label;
     if (s_busy) {
@@ -569,6 +685,7 @@ void OpenBook(int index, bool from_start = false)
         args->text_size = s_text_size;
         s_mode = Mode::kLoading;
         s_book_index = index;
+        s_bookmarks = LoadBookmarks(book.file_name);
         s_message = "Ouverture de « " + book.display_name + " »…";
         s_text.Reset();
         s_page_starts.clear();
@@ -630,6 +747,7 @@ void EraseBookmark(const std::string& file_name)
     if (nvs_open(kNvsNamespace, NVS_READWRITE, &handle) == ESP_OK) {
         (void)nvs_erase_key(handle, BookKey('o', file_name).c_str());
         (void)nvs_erase_key(handle, BookKey('p', file_name).c_str());
+        (void)nvs_erase_key(handle, BookKey('m', file_name).c_str());
         (void)nvs_commit(handle);
         nvs_close(handle);
     }
@@ -894,9 +1012,18 @@ void ShowMenu()
         std::lock_guard<std::mutex> lock(s_mutex);
         modal.title_text = "Lecture";
         s_menu_actions.clear();
-        modal.items.push_back({s_text_size == epaper_ui::ReaderTextSize::kLarge
-                                   ? "Texte plus petit"
-                                   : "Texte plus grand"});
+        if (!s_text.chapters.empty()) {
+            modal.items.push_back({"Chapitres"});
+            s_menu_actions.push_back(MenuAction::kChapters);
+        }
+        modal.items.push_back(
+            {PageHasBookmarkLocked() ? "Retirer le marque-page" : "Marquer cette page"});
+        s_menu_actions.push_back(MenuAction::kBookmarkToggle);
+        if (!s_bookmarks.empty()) {
+            modal.items.push_back({"Marque-pages (" + std::to_string(s_bookmarks.size()) + ")"});
+            s_menu_actions.push_back(MenuAction::kBookmarks);
+        }
+        modal.items.push_back({"Taille du texte"});
         s_menu_actions.push_back(MenuAction::kTextSize);
         modal.items.push_back({"Revenir au début"});
         s_menu_actions.push_back(MenuAction::kStart);
@@ -1078,6 +1205,171 @@ bool IsReading()
     return s_mode != Mode::kLibrary;
 }
 
+static void ShowListMenu(MenuKind kind)
+{
+    epaper_ui::SelectModalState modal = {};
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        if (s_mode != Mode::kReading || s_page_starts.empty()) {
+            return;
+        }
+        const uint32_t here = s_page_starts[static_cast<size_t>(s_page)];
+        if (kind == MenuKind::kTextSizes) {
+            modal.title_text = "Taille du texte";
+            for (size_t i = 0; i < std::size(kSizeChoices); ++i) {
+                modal.items.push_back({kSizeChoices[i].label});
+                if (kSizeChoices[i].size == s_text_size) {
+                    modal.selected_index = static_cast<int>(i);
+                }
+            }
+        } else if (kind == MenuKind::kChapters) {
+            modal.title_text = "Chapitres";
+            const auto [start, end] = CurrentPageRangeLocked();
+            for (size_t i = 0; i < s_text.chapters.size(); ++i) {
+                const book_service::BookChapter& chapter = s_text.chapters[i];
+                modal.items.push_back({ShortLabel(chapter.title, kMenuLabelChars)});
+                if (chapter.offset < end) {
+                    modal.selected_index = static_cast<int>(i);  // the chapter being read
+                }
+            }
+        } else if (kind == MenuKind::kBookmarks || kind == MenuKind::kDeleteBookmark) {
+            const bool deleting = kind == MenuKind::kDeleteBookmark;
+            modal.title_text = deleting ? "Supprimer lequel ?" : "Marque-pages";
+            for (size_t i = 0; i < s_bookmarks.size(); ++i) {
+                const auto it = std::upper_bound(s_page_starts.begin(), s_page_starts.end(),
+                                                 s_bookmarks[i]);
+                const int page = std::max(1, static_cast<int>(it - s_page_starts.begin()));
+                // Page number, then the start of the page's text.
+                const std::string_view text = s_text.view();
+                size_t pos = std::min<size_t>(s_bookmarks[i], text.size());
+                while (pos < text.size() && text[pos] == '\n') {
+                    ++pos;
+                }
+                const size_t stop = text.find('\n', pos);
+                std::string excerpt(text.substr(
+                    pos, std::min<size_t>(120, (stop == std::string_view::npos ? text.size() : stop) - pos)));
+                modal.items.push_back({ShortLabel("p. " + std::to_string(page) + " · " + excerpt,
+                                                  kMenuLabelChars)});
+                if (s_bookmarks[i] <= here) {
+                    modal.selected_index = static_cast<int>(i);
+                }
+            }
+            if (!s_bookmarks.empty()) {
+                modal.items.push_back({deleting ? "Tout supprimer" : "Supprimer un marque-page"});
+            }
+        }
+        if (modal.items.empty()) {
+            return;
+        }
+        s_menu_kind = kind;
+    }
+    if (overlay_runtime::ShowSelectModal(modal) != ESP_OK) {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_menu_kind = MenuKind::kNone;
+    }
+}
+
+// Shows the page holding `offset` (section breaks at the offset skipped).
+static void JumpToOffsetLocked(uint32_t offset)
+{
+    const std::string_view text = s_text.view();
+    while (offset < text.size() && text[offset] == '\n') {
+        ++offset;
+    }
+    s_page = std::min(PageForOffset(s_page_starts, offset),
+                      static_cast<int>(s_page_starts.size()) - 1);
+    s_turns_since_full = 0;
+    SaveBookmarkLocked();
+}
+
+static void ChangeTextSize(epaper_ui::ReaderTextSize size)
+{
+    WorkerArgs* args = new WorkerArgs();
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        if (s_mode != Mode::kReading || s_busy || size == s_text_size || s_page_starts.empty()) {
+            delete args;
+            return;
+        }
+        s_text_size = size;
+        WriteU32Pairs({{kTextSizeKey, static_cast<uint32_t>(s_text_size)}});
+        args->generation = ++s_generation;
+        args->load = false;
+        args->book = s_books[static_cast<size_t>(s_book_index)];
+        args->resume_offset = s_page_starts[static_cast<size_t>(s_page)];
+        args->text_size = s_text_size;
+        s_busy = true;
+    }
+    if (!StartWorker(args)) {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_busy = false;
+    }
+    RequestRefresh(display_service::RefreshMode::kPartial);
+}
+
+// Answer to the text size / chapters / bookmarks lists.
+static void HandleListMenu(MenuKind kind, int selected_index)
+{
+    if (selected_index < 0) {
+        return;
+    }
+    if (kind == MenuKind::kTextSizes) {
+        if (selected_index < static_cast<int>(std::size(kSizeChoices))) {
+            ChangeTextSize(kSizeChoices[selected_index].size);
+        }
+        return;
+    }
+    if (kind == MenuKind::kBookmarks) {
+        bool delete_row = false;
+        {
+            std::lock_guard<std::mutex> lock(s_mutex);
+            delete_row = selected_index == static_cast<int>(s_bookmarks.size());
+        }
+        if (delete_row) {
+            ShowListMenu(MenuKind::kDeleteBookmark);
+            return;
+        }
+    }
+    if (kind == MenuKind::kDeleteBookmark) {
+        bool more_left = false;
+        {
+            std::lock_guard<std::mutex> lock(s_mutex);
+            if (selected_index == static_cast<int>(s_bookmarks.size())) {
+                s_bookmarks.clear();  // "Tout supprimer"
+            } else if (selected_index < static_cast<int>(s_bookmarks.size())) {
+                s_bookmarks.erase(s_bookmarks.begin() + selected_index);
+            } else {
+                return;
+            }
+            SaveBookmarksLocked();
+            more_left = !s_bookmarks.empty();
+        }
+        RequestRefresh(display_service::RefreshMode::kPartial);  // "Marque-page" label
+        if (more_left) {
+            ShowListMenu(MenuKind::kDeleteBookmark);  // delete another one, BOOT to stop
+        }
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        if (s_mode != Mode::kReading || s_busy || s_page_starts.empty()) {
+            return;
+        }
+        if (kind == MenuKind::kChapters) {
+            if (selected_index >= static_cast<int>(s_text.chapters.size())) {
+                return;
+            }
+            JumpToOffsetLocked(s_text.chapters[static_cast<size_t>(selected_index)].offset);
+        } else {
+            if (selected_index >= static_cast<int>(s_bookmarks.size())) {
+                return;
+            }
+            JumpToOffsetLocked(s_bookmarks[static_cast<size_t>(selected_index)]);
+        }
+    }
+    RequestRefresh(display_service::RefreshMode::kFull);
+}
+
 bool HandleMenuSelection(int selected_index)
 {
     MenuAction action = MenuAction::kClose;
@@ -1091,7 +1383,9 @@ bool HandleMenuSelection(int selected_index)
         if (kind == MenuKind::kNone) {
             return false;
         }
-        if (kind == MenuKind::kBook || kind == MenuKind::kBatch) {
+        if (kind == MenuKind::kBook || kind == MenuKind::kBatch ||
+            kind == MenuKind::kTextSizes || kind == MenuKind::kChapters ||
+            kind == MenuKind::kBookmarks || kind == MenuKind::kDeleteBookmark) {
             pending_kind = kind;
         } else if (kind == MenuKind::kConfirmBatchDelete) {
             if (selected_index == 1) {
@@ -1114,6 +1408,11 @@ bool HandleMenuSelection(int selected_index)
         HandleBatchMenu(selected_index);
         return true;
     }
+    if (pending_kind == MenuKind::kTextSizes || pending_kind == MenuKind::kChapters ||
+        pending_kind == MenuKind::kBookmarks || pending_kind == MenuKind::kDeleteBookmark) {
+        HandleListMenu(pending_kind, selected_index);
+        return true;
+    }
     if (pending_kind == MenuKind::kConfirmBatchDelete) {
         if (!batch_names.empty()) {
             DeleteBooks(batch_names);
@@ -1134,26 +1433,34 @@ bool HandleMenuSelection(int selected_index)
     }
 
     switch (action) {
-        case MenuAction::kTextSize: {
-            WorkerArgs* args = new WorkerArgs();
+        case MenuAction::kTextSize:
+            ShowListMenu(MenuKind::kTextSizes);
+            break;
+        case MenuAction::kChapters:
+            ShowListMenu(MenuKind::kChapters);
+            break;
+        case MenuAction::kBookmarks:
+            ShowListMenu(MenuKind::kBookmarks);
+            break;
+        case MenuAction::kBookmarkToggle: {
             {
                 std::lock_guard<std::mutex> lock(s_mutex);
-                s_text_size = s_text_size == epaper_ui::ReaderTextSize::kLarge
-                                  ? epaper_ui::ReaderTextSize::kNormal
-                                  : epaper_ui::ReaderTextSize::kLarge;
-                WriteU32Pairs({{kTextSizeKey,
-                                s_text_size == epaper_ui::ReaderTextSize::kLarge ? 1U : 0U}});
-                args->generation = ++s_generation;
-                args->load = false;
-                args->book = s_books[static_cast<size_t>(s_book_index)];
-                args->resume_offset = s_page_starts[static_cast<size_t>(s_page)];
-                args->text_size = s_text_size;
-                s_busy = true;
+                if (s_page_starts.empty()) {
+                    break;
+                }
+                const int existing = CurrentPageBookmarkLocked();
+                if (existing >= 0) {
+                    s_bookmarks.erase(s_bookmarks.begin() + existing);
+                } else {
+                    if (s_bookmarks.size() >= kMaxBookmarks) {
+                        s_bookmarks.erase(s_bookmarks.begin());  // drop the oldest position
+                    }
+                    s_bookmarks.push_back(s_page_starts[static_cast<size_t>(s_page)]);
+                    std::sort(s_bookmarks.begin(), s_bookmarks.end());
+                }
+                SaveBookmarksLocked();
             }
-            if (!StartWorker(args)) {
-                std::lock_guard<std::mutex> lock(s_mutex);
-                s_busy = false;
-            }
+            RequestRefresh(display_service::RefreshMode::kPartial);
             break;
         }
         case MenuAction::kStart: {

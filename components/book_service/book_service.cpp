@@ -230,7 +230,8 @@ BookText::~BookText()
     Reset();
 }
 
-BookText::BookText(BookText&& other) noexcept : data_(other.data_), size_(other.size_)
+BookText::BookText(BookText&& other) noexcept
+    : chapters(std::move(other.chapters)), data_(other.data_), size_(other.size_)
 {
     other.data_ = nullptr;
     other.size_ = 0;
@@ -240,6 +241,7 @@ BookText& BookText::operator=(BookText&& other) noexcept
 {
     if (this != &other) {
         Reset();
+        chapters = std::move(other.chapters);
         data_ = other.data_;
         size_ = other.size_;
         other.data_ = nullptr;
@@ -257,6 +259,7 @@ void BookText::Adopt(char* data, size_t size)
 
 void BookText::Reset()
 {
+    chapters.clear();
     heap_caps_free(data_);
     data_ = nullptr;
     size_ = 0;
@@ -338,6 +341,80 @@ esp_err_t DeleteBook(const BookEntry& book)
     return ESP_OK;
 }
 
+namespace {
+
+// First paragraph at `offset` (section breaks skipped), cut to a short title.
+std::string ParagraphAt(std::string_view text, uint32_t offset)
+{
+    size_t pos = std::min<size_t>(offset, text.size());
+    while (pos < text.size() && text[pos] == '\n') {
+        ++pos;
+    }
+    const size_t end = text.find('\n', pos);
+    return std::string(text.substr(pos, (end == std::string_view::npos ? text.size() : end) - pos));
+}
+
+bool StartsWithWord(std::string_view line, std::string_view word)
+{
+    return line.size() > word.size() && line.compare(0, word.size(), word) == 0 &&
+           (line[word.size()] == ' ' || line[word.size()] == '.' || line[word.size()] == ':');
+}
+
+// Lines that look like a chapter heading in a plain text book.
+bool LooksLikeHeading(std::string_view line)
+{
+    if (line.empty() || line.size() > 80) {
+        return false;
+    }
+    static constexpr std::string_view kWords[] = {
+        "Chapitre", "CHAPITRE", "Chapter", "CHAPTER", "Partie", "PARTIE",
+        "Livre",    "LIVRE",    "Prologue", "PROLOGUE", "Épilogue", "ÉPILOGUE",
+    };
+    for (const std::string_view word : kWords) {
+        if (line == word || StartsWithWord(line, word)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Fills missing titles, drops entries past the text, and falls back to heading detection
+// when the book had no table of contents.
+void FinishChapters(std::string_view text, std::vector<BookChapter>* chapters)
+{
+    std::vector<BookChapter> kept;
+    for (BookChapter& chapter : *chapters) {
+        if (chapter.offset >= text.size()) {
+            continue;
+        }
+        if (chapter.title.empty()) {
+            chapter.title = ParagraphAt(text, chapter.offset);
+        }
+        if (!chapter.title.empty()) {
+            kept.push_back(std::move(chapter));
+        }
+    }
+    if (kept.size() < 2) {
+        kept.clear();
+        size_t pos = 0;
+        while (pos < text.size()) {
+            const size_t end = text.find('\n', pos);
+            const size_t stop = end == std::string_view::npos ? text.size() : end;
+            const std::string_view line = text.substr(pos, stop - pos);
+            if (LooksLikeHeading(line)) {
+                kept.push_back({std::string(line), static_cast<uint32_t>(pos)});
+            }
+            pos = stop + 1;
+        }
+        if (kept.size() < 2) {
+            kept.clear();
+        }
+    }
+    *chapters = std::move(kept);
+}
+
+}  // namespace
+
 esp_err_t LoadBook(const BookEntry& book, BookText* text)
 {
     if (text == nullptr) {
@@ -354,8 +431,10 @@ esp_err_t LoadBook(const BookEntry& book, BookText* text)
         return ESP_ERR_NOT_FOUND;
     }
     BookTextBuilder builder(kMaxTextSize);
-    const esp_err_t err = book.format == BookFormat::kEpub ? AppendEpubText(file, &builder)
-                                                           : AppendPlainText(file, &builder);
+    std::vector<BookChapter> chapters;
+    const esp_err_t err = book.format == BookFormat::kEpub
+                              ? AppendEpubText(file, &builder, &chapters)
+                              : AppendPlainText(file, &builder);
     std::fclose(file);
     if (builder.failed()) {
         return ESP_ERR_NO_MEM;
@@ -367,8 +446,10 @@ esp_err_t LoadBook(const BookEntry& book, BookText* text)
         ESP_LOGW(kTag, "Book truncated to %u bytes", static_cast<unsigned>(kMaxTextSize));
     }
     builder.TakeText(text);
-    ESP_LOGI(kTag, "Loaded \"%s\": %u bytes of text", book.display_name.c_str(),
-             static_cast<unsigned>(text->size()));
+    FinishChapters(text->view(), &chapters);
+    text->chapters = std::move(chapters);
+    ESP_LOGI(kTag, "Loaded \"%s\": %u bytes of text, %u chapters", book.display_name.c_str(),
+             static_cast<unsigned>(text->size()), static_cast<unsigned>(text->chapters.size()));
     return text->empty() ? ESP_ERR_NOT_FOUND : ESP_OK;
 }
 

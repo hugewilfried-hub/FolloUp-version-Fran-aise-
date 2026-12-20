@@ -60,6 +60,11 @@ FontSelection MakeFontSelection(const design::TypographySpec& spec,
 FontSelection FontForRole(design::TypographyRole role)
 {
     const design::TypographySpec spec = design::TypographySpecForRole(role);
+    if (spec.size == design::typography::k18) {
+        // Only a semibold cut exists at this size (reader text).
+        return MakeFontSelection(spec, 18, epaper_fonts::kInter18SemiBold,
+                                 epaper_fonts::kInter18SemiBold, epaper_fonts::kInter18SemiBold);
+    }
     if (spec.size == design::typography::k22) {
         return MakeFontSelection(spec, 22, epaper_fonts::kInter22SemiBold,
                                  epaper_fonts::kInter22Bold, epaper_fonts::kInter22Black);

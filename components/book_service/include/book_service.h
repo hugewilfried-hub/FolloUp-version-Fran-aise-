@@ -32,6 +32,13 @@ struct BookEntry {
     uint32_t size_bytes = 0;
 };
 
+// A chapter of a loaded book: its title and where it starts in the text (byte offset; the
+// text there may begin with the '\n' of a section break).
+struct BookChapter {
+    std::string title;
+    uint32_t offset = 0;
+};
+
 // Text of a loaded book, in a PSRAM buffer. Move-only.
 class BookText {
 public:
@@ -49,6 +56,10 @@ public:
     // Takes ownership of a heap_caps buffer.
     void Adopt(char* data, size_t size);
     void Reset();
+
+    // Table of contents, in reading order (EPUB table of contents, or "Chapitre …" headings
+    // found in the text). Empty when the book has none.
+    std::vector<BookChapter> chapters;
 
 private:
     char* data_ = nullptr;

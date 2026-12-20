@@ -26,6 +26,8 @@ enum class TypographyRole : uint8_t {
     kInputValue,
     kLabelSmall,
     kDisplayXL,
+    kBodySmall,   // reader "Petit" text
+    kBodyXLarge,  // reader "Très grand" text
 };
 
 namespace spacing {
@@ -50,6 +52,7 @@ inline constexpr int k72 = 72;
 
 namespace typography {
 
+inline constexpr int k18 = 18;
 inline constexpr int k22 = 22;
 inline constexpr int k26 = 26;
 inline constexpr int k32 = 32;
@@ -113,6 +116,10 @@ constexpr TypographySpec TypographySpecForRole(TypographyRole role)
             return {typography::k22, font_weight::kSemibold, 1, 0};
         case TypographyRole::kBodyLarge:
             return {typography::k26, font_weight::kSemibold, 1, 0};
+        case TypographyRole::kBodySmall:
+            return {typography::k18, font_weight::kSemibold, 1, 0};
+        case TypographyRole::kBodyXLarge:
+            return {typography::k32, font_weight::kSemibold, 1, 0};
         case TypographyRole::kDisplayXL:
             return {typography::k165, font_weight::kBlack, 1, 0};
     }

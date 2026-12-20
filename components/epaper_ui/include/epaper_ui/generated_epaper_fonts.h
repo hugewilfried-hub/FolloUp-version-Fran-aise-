@@ -5,6 +5,8 @@
 
 namespace epaper_fonts {
 
+// Reader "Petit" text size (generated_reader_font.cpp).
+extern const epaper_font::BitmapFont kInter18SemiBold;
 extern const epaper_font::BitmapFont kInter22SemiBold;
 extern const epaper_font::BitmapFont kInter22Bold;
 extern const epaper_font::BitmapFont kInter22Black;

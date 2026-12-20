@@ -20,9 +20,12 @@ namespace epaper_ui {
 // section break. The layout wraps words to the page width; a word too long for a line is
 // cut between characters. Paragraphs start with an indent, except after a section break.
 
+// Values are stored in NVS: keep them stable (kSmall / kXLarge came later).
 enum class ReaderTextSize : uint8_t {
     kNormal = 0,
-    kLarge,
+    kLarge = 1,
+    kSmall = 2,
+    kXLarge = 3,
 };
 
 struct ReaderTextMetrics {

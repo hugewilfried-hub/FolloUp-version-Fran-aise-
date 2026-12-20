@@ -64,6 +64,54 @@ std::pair<int, int> VisibleRange(const SelectListState& state,
     return {first_visible, first_visible + capacity};
 }
 
+// Scrollbar shown at the right of the rows when some rows are hidden.
+constexpr int kScrollbarWidth = 14;
+constexpr int kScrollbarTrack = 2;
+constexpr int kScrollbarThumb = 8;
+constexpr int kScrollbarMinThumb = 24;
+
+bool HasScrollbar(const SelectListState& state, const UiRect& viewport, const SelectItemStyle& item)
+{
+    return static_cast<int>(state.items.size()) > VisibleRowCapacity(viewport, item);
+}
+
+int RowsWidth(const SelectListState& state, const UiRect& viewport, const SelectItemStyle& item)
+{
+    return std::max(0, viewport.width - (HasScrollbar(state, viewport, item) ? kScrollbarWidth : 0));
+}
+
+void DrawScrollbar(uint8_t* framebuffer,
+                   int raw_width,
+                   int raw_height,
+                   int portrait_width,
+                   int portrait_height,
+                   const UiRect& viewport,
+                   int item_count,
+                   int first_visible,
+                   int visible_count,
+                   uint8_t tone)
+{
+    const int x = viewport.x + viewport.width - kScrollbarWidth;
+    const int top = viewport.y + 4;
+    const int height = std::max(0, viewport.height - 8);
+    if (height <= 0 || item_count <= 0) {
+        return;
+    }
+    // Thin track, then the thumb: its size and place show which part of the list is visible.
+    FillRoundedPortraitRect(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
+                            {x + (kScrollbarWidth - kScrollbarTrack) / 2, top, kScrollbarTrack, height},
+                            0, tone);
+    const int thumb_height =
+        std::max(kScrollbarMinThumb, (height * visible_count) / item_count);
+    const int travel = std::max(0, height - thumb_height);
+    const int hidden = std::max(1, item_count - visible_count);
+    const int thumb_y = top + (travel * first_visible) / hidden;
+    FillRoundedPortraitRect(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
+                            {x + (kScrollbarWidth - kScrollbarThumb) / 2, thumb_y, kScrollbarThumb,
+                             std::min(thumb_height, height)},
+                            kScrollbarThumb / 2, tone);
+}
+
 }  // namespace
 
 UiRect SelectListPanelBounds(int origin_x, int origin_y, const SelectListStyle& style)
@@ -98,8 +146,8 @@ UiRect SelectListItemBounds(int origin_x,
     }
 
     const int visible_row = index - first_visible;
-    return {viewport.x, viewport.y + (visible_row * ClampPositive(style.item.height)), viewport.width,
-            ClampPositive(style.item.height)};
+    return {viewport.x, viewport.y + (visible_row * ClampPositive(style.item.height)),
+            RowsWidth(state, viewport, style.item), ClampPositive(style.item.height)};
 }
 
 void DrawSelectList(uint8_t* framebuffer,
@@ -171,7 +219,7 @@ void DrawSelectList(uint8_t* framebuffer,
         item_state.selected = state.active && index == ClampSelectedItemIndex(state);
 
         SelectItemStyle item_style = style.item;
-        item_style.width = viewport.width;
+        item_style.width = RowsWidth(state, viewport, style.item);
         DrawSelectItem(framebuffer,
                        raw_width,
                        raw_height,
@@ -182,6 +230,11 @@ void DrawSelectList(uint8_t* framebuffer,
                        item_state,
                        item_style);
         row_y += ClampPositive(item_style.height);
+    }
+    if (HasScrollbar(state, viewport, style.item)) {
+        DrawScrollbar(framebuffer, raw_width, raw_height, portrait_width, portrait_height, viewport,
+                      static_cast<int>(state.items.size()), first_visible,
+                      end_visible - first_visible, style.panel_border_color);
     }
 }
 
