@@ -15,6 +15,7 @@
 #include "overlay_runtime.h"
 #include "reader_page_runtime.h"
 #include "story_page_runtime.h"
+#include "journal_page_runtime.h"
 #include "todos_page_interactions.h"
 #include "todos_page_runtime.h"
 #include "sleep_preferences.h"
@@ -340,6 +341,10 @@ ButtonResult ApplySettingsActivateResult(const settings_page_interactions::Activ
     callbacks.show_onboarding = []() {
         // Deferred so the screen change happens after input dispatch; app_shell polls for it.
         onboarding_page_runtime::RequestManualLaunch();
+    };
+    callbacks.change_journal_code = []() {
+        // Deferred like the guide: app_shell polls for it and shows the journal screen.
+        journal_page_runtime::RequestChangeCode();
     };
     settings_page_interactions::ApplyPrimaryActivateResult(activation, callbacks);
     if (result.footer_item != footer_runtime::FooterFocusItem::kNone) {
@@ -1764,6 +1769,120 @@ ButtonResult ApplyStoryActivateResult(const story_page_runtime::ActivateResult& 
     return result;
 }
 
+esp_err_t ApplyJournalPageAndFooterDisplayState()
+{
+    const esp_err_t page_err = journal_page_runtime::UpdateDisplayState();
+    if (page_err != ESP_OK && page_err != ESP_ERR_INVALID_STATE) {
+        return page_err;
+    }
+    const esp_err_t footer_err = footer_runtime::UpdateDisplayState();
+    if (footer_err != ESP_OK && footer_err != ESP_ERR_INVALID_STATE) {
+        return footer_err;
+    }
+    return page_err != ESP_OK ? page_err : footer_err;
+}
+
+FocusMoveResult ApplyJournalMoveResult(const page_actions::FocusMoveOutcome& outcome)
+{
+    FocusMoveResult result = {};
+    if (!outcome.handled) {
+        return result;
+    }
+    result.handled = true;
+    result.interaction_result = MakeConsumedResult(outcome.play_navigation_cue);
+    if (outcome.sync_footer_projection) {
+        footer_runtime::SetProjectionState(journal_page_runtime::BuildFooterProjectionState());
+    }
+    if (outcome.apply_page_state) {
+        const display_service::RefreshRequest refresh_request = {
+            .refresh_mode = display_service::RefreshMode::kPartial,
+            .scope = display_service::RefreshScope::kRegion,
+        };
+        if (outcome.sync_footer_projection) {
+            (void)ui_refresh_runtime::Schedule(ui_refresh_runtime::SurfaceKey::kJournalPage,
+                                               &ApplyJournalPageAndFooterDisplayState,
+                                               refresh_request);
+        } else {
+            (void)journal_page_runtime::UpdateDisplayStateAndRequestRefresh(refresh_request);
+        }
+    }
+    return result;
+}
+
+ButtonResult ApplyJournalActivateResult(const journal_page_runtime::ActivateResult& activation)
+{
+    ButtonResult result = {};
+    if (!activation.handled) {
+        return result;
+    }
+    result.handled = true;
+    result.interaction_result = MakeConsumedResult(activation.play_activate_cue);
+    switch (activation.intent) {
+        case journal_page_runtime::ActivateIntent::kShowHome:
+            result.footer_item = footer_runtime::FooterFocusItem::kHome;
+            break;
+        case journal_page_runtime::ActivateIntent::kShowSettings:
+            result.footer_item = footer_runtime::FooterFocusItem::kSettings;
+            break;
+        case journal_page_runtime::ActivateIntent::kShowWifi:
+            result.footer_item = footer_runtime::FooterFocusItem::kWifi;
+            break;
+        case journal_page_runtime::ActivateIntent::kShowTime:
+            result.footer_item = footer_runtime::FooterFocusItem::kTime;
+            break;
+        default:
+            break;
+    }
+    if (result.footer_item != footer_runtime::FooterFocusItem::kNone) {
+        result.interaction_result.play_feedback = false;
+        result.interaction_result.feedback_cue = app_interaction::FeedbackCue::kNone;
+    }
+    return result;
+}
+
+ButtonResult HandleJournalButtonEvent(const button_service::ButtonEventInfo& event)
+{
+    ButtonResult result = {};
+
+    // Long FN press: the note menu, or "forgotten code" on the code screen.
+    if (event.button == button_service::ButtonId::kFunction &&
+        event.event == button_service::ButtonEvent::kLongPressStart) {
+        result.handled = true;
+        result.interaction_result = MakeConsumedResult(journal_page_runtime::ShowLongPressMenu());
+        return result;
+    }
+
+    // Holding DOWN: back to the list from a note (or erase the last digit of the code).
+    if (event.button == button_service::ButtonId::kDown &&
+        event.event == button_service::ButtonEvent::kLongPressStart) {
+        if (journal_page_runtime::ExitActiveControl()) {
+            result.handled = true;
+            result.interaction_result = MakeConsumedResult(true);
+        }
+        return result;
+    }
+
+    if (!button_service::IsPrimaryButton(event.button)) {
+        return result;
+    }
+
+    switch (event.event) {
+        case button_service::ButtonEvent::kSingleClick:
+            return ApplyJournalActivateResult(journal_page_runtime::ActivateFocusedItem());
+        case button_service::ButtonEvent::kPressDown:
+        case button_service::ButtonEvent::kPressUp:
+        case button_service::ButtonEvent::kPressRepeat:
+        case button_service::ButtonEvent::kLongPressStart:
+        case button_service::ButtonEvent::kLongPressUp:
+            result.handled = true;
+            result.interaction_result.consumed = true;
+            return result;
+        case button_service::ButtonEvent::kDoubleClick:
+        default:
+            return result;
+    }
+}
+
 ButtonResult HandleStoryButtonEvent(const button_service::ButtonEventInfo& event)
 {
     ButtonResult result = {};
@@ -1863,6 +1982,8 @@ footer_runtime::ProjectionState BuildFooterProjectionForScreen(display_service::
             return reader_page_runtime::BuildFooterProjectionState();
         case display_service::ScreenId::kStories:
             return story_page_runtime::BuildFooterProjectionState();
+        case display_service::ScreenId::kJournal:
+            return journal_page_runtime::BuildFooterProjectionState();
         case display_service::ScreenId::kLockScreen:
         default:
             return {};
@@ -1908,6 +2029,9 @@ void ResetFocusForScreen(display_service::ScreenId screen)
         case display_service::ScreenId::kStories:
             story_page_runtime::ResetFocus();
             return;
+        case display_service::ScreenId::kJournal:
+            journal_page_runtime::ResetFocus();
+            return;
         case display_service::ScreenId::kOnboarding:
             onboarding_page_runtime::ResetFocus();
             return;
@@ -1944,6 +2068,8 @@ FocusMoveResult MoveFocusForCurrentScreen(int delta, bool page_jump)
             return ApplyReaderMoveResult(reader_page_runtime::MoveFocus(delta));
         case display_service::ScreenId::kStories:
             return ApplyStoryMoveResult(story_page_runtime::MoveFocus(delta));
+        case display_service::ScreenId::kJournal:
+            return ApplyJournalMoveResult(journal_page_runtime::MoveFocus(delta));
         case display_service::ScreenId::kOnboarding:
             return ApplyOnboardingMoveResult(onboarding_page_runtime::MoveFocus(delta));
         case display_service::ScreenId::kLockScreen:
@@ -1980,6 +2106,8 @@ ButtonResult HandleButtonEventForScreen(display_service::ScreenId screen,
             return HandleReaderButtonEvent(event);
         case display_service::ScreenId::kStories:
             return HandleStoryButtonEvent(event);
+        case display_service::ScreenId::kJournal:
+            return HandleJournalButtonEvent(event);
         case display_service::ScreenId::kOnboarding:
             return HandleOnboardingButtonEvent(event);
         case display_service::ScreenId::kLockScreen:

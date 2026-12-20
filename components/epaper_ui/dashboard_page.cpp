@@ -20,7 +20,7 @@ constexpr int kProgressBarHeight = 22;
 constexpr int kProgressBorder = 2;
 
 constexpr std::array<const char*, kDashboardMenuItemCount> kMenuLabels = {
-    "À suivre", "Résumer", "Tri des idées", "Notes", "Tâches", "Livres", "Histoires",
+    "À suivre", "Résumer", "Tri des idées", "Notes", "Tâches", "Livres", "Histoires", "Journal intime",
 };
 
 int PageWidth(int portrait_width)
@@ -65,8 +65,8 @@ MenuContainerStyle MenuStyle(int width)
     style.direction = MenuContainerDirection::kVertical;
     style.sizing = MenuContainerSizing::kFixedItemExtent;
     style.width = width;
-    // Seven rows: shorter than the default 72 px so the menu keeps its old height.
-    style.item_height = 52;
+    // Eight rows: shorter than the default 72 px so the menu keeps its old height.
+    style.item_height = 45;
     style.item_gap = 0;
     return style;
 }

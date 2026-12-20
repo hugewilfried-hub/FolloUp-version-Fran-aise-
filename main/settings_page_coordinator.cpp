@@ -172,6 +172,11 @@ epaper_ui::SettingsPageState SettingsPageCoordinator::BuildState(
         .selected = IsRoleFocused(
             page_navigation::NavigationItemRole::kSettingsManualOnboardingButton),
     };
+    state.journal_code_button = {
+        .label_text = "Code journal",
+        .selected =
+            IsRoleFocused(page_navigation::NavigationItemRole::kSettingsJournalCodeButton),
+    };
     return state;
 }
 

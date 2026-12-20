@@ -41,6 +41,7 @@ enum class ScreenId {
     kLockScreen,
     kReader,
     kStories,
+    kJournal,
 };
 
 enum class RefreshMode {
@@ -107,6 +108,8 @@ esp_err_t SetDetailsPageState(const epaper_ui::DetailsPageState& state);
 esp_err_t SetReaderPageState(const epaper_ui::ReaderPageState& state);
 // The story box reuses the reader page's drawing (list + its own full-screen mode).
 esp_err_t SetStoryPageState(const epaper_ui::ReaderPageState& state);
+// The private journal reuses the reader page's drawing too (code entry, list, reading).
+esp_err_t SetJournalPageState(const epaper_ui::ReaderPageState& state);
 esp_err_t SetOnboardingPageState(const epaper_ui::OnboardingPageState& state);
 esp_err_t SetLockScreenState(const epaper_ui::LockScreenState& state);
 esp_err_t SetKeyboardState(const epaper_ui::KeyboardState& state);

@@ -47,6 +47,7 @@ struct Layout {
     UiRect enable_otg_button = {};
     UiRect format_sd_button = {};
     UiRect manual_onboarding_button = {};
+    UiRect journal_code_button = {};
 };
 
 Layout BuildLayout(int portrait_width, int portrait_height, const SettingsPageState& state)
@@ -98,15 +99,18 @@ Layout BuildLayout(int portrait_width, int portrait_height, const SettingsPageSt
                                                  state.format_sd_button,
                                                  format_button_style);
 
+    // Guide and the journal code share the last line, like OTG and Format SD.
     ButtonStyle manual_button_style = {};
-    manual_button_style.width = page_width;
+    manual_button_style.width = half_width;
     manual_button_style.height = kButtonHeight;
+    const int second_row_y =
+        std::max(enable_otg_button.bottom(), format_sd_button.bottom()) + kButtonStackGap;
     const UiRect manual_onboarding_button =
-        ButtonBounds(page_x,
-                     std::max(enable_otg_button.bottom(), format_sd_button.bottom()) +
-                         kButtonStackGap,
-                     state.manual_onboarding_button,
-                     manual_button_style);
+        ButtonBounds(page_x, second_row_y, state.manual_onboarding_button, manual_button_style);
+    const UiRect journal_code_button = ButtonBounds(page_x + page_width - half_width,
+                                                    second_row_y,
+                                                    state.journal_code_button,
+                                                    manual_button_style);
 
     return {
         .wifi_toggle = wifi_toggle,
@@ -121,6 +125,7 @@ Layout BuildLayout(int portrait_width, int portrait_height, const SettingsPageSt
         .enable_otg_button = enable_otg_button,
         .format_sd_button = format_sd_button,
         .manual_onboarding_button = manual_onboarding_button,
+        .journal_code_button = journal_code_button,
     };
 }
 
@@ -291,6 +296,8 @@ UiRect SettingsPageItemBounds(int portrait_width,
             return layout.format_sd_button;
         case SettingsPageItemId::kManualOnboardingButton:
             return layout.manual_onboarding_button;
+        case SettingsPageItemId::kJournalCodeButton:
+            return layout.journal_code_button;
         case SettingsPageItemId::kNone:
         default:
             return {};
@@ -328,6 +335,7 @@ bool HitTestSettingsPageItem(int portrait_width,
         SettingsPageItemId::kEnableOtgButton,
         SettingsPageItemId::kFormatSdButton,
         SettingsPageItemId::kManualOnboardingButton,
+        SettingsPageItemId::kJournalCodeButton,
     };
     for (SettingsPageItemId candidate : kItems) {
         const UiRect bounds =
@@ -477,6 +485,15 @@ void DrawSettingsPage(uint8_t* framebuffer,
                layout.manual_onboarding_button.x,
                layout.manual_onboarding_button.y,
                state.manual_onboarding_button,
+               manual_button_style);
+    DrawButton(framebuffer,
+               raw_width,
+               raw_height,
+               portrait_width,
+               portrait_height,
+               layout.journal_code_button.x,
+               layout.journal_code_button.y,
+               state.journal_code_button,
                manual_button_style);
 
     DrawGlobalFooter(framebuffer,

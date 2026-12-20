@@ -24,6 +24,7 @@ enum class SurfaceKey {
     kOnboardingPage,
     kReaderPage,
     kStoryPage,
+    kJournalPage,
 };
 
 using ApplyCallback = esp_err_t (*)();

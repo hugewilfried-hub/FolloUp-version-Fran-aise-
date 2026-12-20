@@ -57,6 +57,8 @@ void* s_event_context = nullptr;
 bool s_initialized = false;
 Snapshot s_snapshot = {};
 std::string s_pending_recording_id = {};
+bool s_pending_is_journal = false;
+JournalSink s_journal_sink = {};
 
 // Cue tokens make a late callback harmless: every cue we queue bumps the token, so a
 // result that arrives after the session has moved on (cancel, failure, a new recording)
@@ -700,6 +702,7 @@ bool SubmitTagSelection(int selected_index)
         s_snapshot.last_saved_recording_path = save_result.recording_path;
         s_snapshot.last_saved_transcript_path = save_result.transcript_path;
         s_pending_recording_id = save_result.recording_id;
+        s_pending_is_journal = false;
     }
 
     if (should_transcribe && transcription_service::BeginTranscription(clip)) {
@@ -742,6 +745,92 @@ bool SubmitTagSelection(int selected_index)
         NotifyLocked();
     }
     return save_result.clip_saved;
+}
+
+void SetJournalSink(const JournalSink& sink)
+{
+    std::lock_guard<std::mutex> lock(s_mutex);
+    s_journal_sink = sink;
+}
+
+bool SubmitJournalSelection(bool keep)
+{
+    if (Init() != ESP_OK) {
+        return false;
+    }
+    if (!keep) {
+        for (size_t i = 0; i < kTagOptions.size(); ++i) {
+            if (kTagOptions[i].is_discard) {
+                return SubmitTagSelection(static_cast<int>(i));
+            }
+        }
+        return false;
+    }
+
+    JournalSink sink = {};
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        if (s_snapshot.phase != Phase::kAwaitingTagSelection) {
+            return false;
+        }
+        sink = s_journal_sink;
+    }
+    recording_service::RecordedClipPtr clip = recording_service::GetRecordedClip();
+    if (!clip || clip->empty() || sink.save_clip == nullptr) {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_snapshot.phase = Phase::kFailed;
+        s_snapshot.last_status_message = "Échec de la sauvegarde";
+        s_snapshot.last_error_code = "recording_missing";
+        s_snapshot.last_error_message = "Journal take was not available";
+        NotifyLocked();
+        return false;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_snapshot.phase = Phase::kSaving;
+        s_snapshot.last_status_message = kSavingStatus;
+        s_snapshot.last_error_code.clear();
+        s_snapshot.last_error_message.clear();
+        NotifyLocked();
+    }
+
+    std::string id;
+    const bool saved = sink.save_clip(*clip, &id);
+    const bool should_transcribe = saved && gemini_service::GetSnapshot().runtime.ready;
+    ESP_LOGI(kTag, "Journal take: saved=%d transcribe=%d", saved ? 1 : 0, should_transcribe ? 1 : 0);
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_snapshot.clip_saved = saved;
+        s_snapshot.transcript_saved = false;
+        // Nothing of the journal is kept in the shared snapshot (paths, ids, text).
+        s_snapshot.last_saved_recording_id.clear();
+        s_snapshot.last_saved_recording_path.clear();
+        s_snapshot.last_saved_transcript_path.clear();
+        s_snapshot.last_transcript.clear();
+        s_pending_recording_id = id;
+        s_pending_is_journal = true;
+    }
+
+    if (should_transcribe && transcription_service::BeginTranscription(clip)) {
+        recording_service::DiscardClip();
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_snapshot.phase = Phase::kTranscribing;
+        s_snapshot.request_in_flight = true;
+        s_snapshot.last_status_message = kTranscribingStatus;
+        NotifyLocked();
+        return true;
+    }
+
+    recording_service::DiscardClip();
+    std::lock_guard<std::mutex> lock(s_mutex);
+    s_pending_is_journal = false;
+    s_pending_recording_id.clear();
+    s_snapshot.request_in_flight = false;
+    s_snapshot.phase = saved ? Phase::kComplete : Phase::kFailed;
+    s_snapshot.last_status_message = saved ? kSavedWithoutTranscriptStatus : "Échec de la sauvegarde";
+    NotifyLocked();
+    return saved;
 }
 
 void HandleRecordingEvent(const recording_service::Event& event)
@@ -821,6 +910,8 @@ void HandleTranscriptionEvent(const transcription_service::Event& event)
     }
 
     bool should_attach_transcript = false;
+    bool journal = false;
+    JournalSink sink = {};
     std::string pending_recording_id;
     std::string transcript_text;
     {
@@ -831,7 +922,28 @@ void HandleTranscriptionEvent(const transcription_service::Event& event)
             should_attach_transcript = true;
             pending_recording_id = s_pending_recording_id;
             transcript_text = event.snapshot.last_transcript;
+            journal = s_pending_is_journal;
+            sink = s_journal_sink;
         }
+    }
+
+    if (should_attach_transcript && journal) {
+        const bool saved =
+            sink.save_transcript != nullptr && sink.save_transcript(pending_recording_id, transcript_text);
+        ESP_LOGI(kTag, "Journal transcript saved=%d", saved ? 1 : 0);
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_snapshot.transcript_saved = saved;
+        s_snapshot.last_transcript.clear();
+        s_snapshot.phase = Phase::kComplete;
+        s_snapshot.request_in_flight = false;
+        s_snapshot.last_status_message =
+            saved ? "Transcription enregistrée" : kSavedWithoutTranscriptStatus;
+        s_snapshot.last_error_code.clear();
+        s_snapshot.last_error_message.clear();
+        s_pending_recording_id.clear();
+        s_pending_is_journal = false;
+        NotifyLocked();
+        return;
     }
 
     if (should_attach_transcript) {
@@ -879,6 +991,7 @@ void HandleTranscriptionEvent(const transcription_service::Event& event)
         s_snapshot.last_error_code = event.snapshot.last_error_code;
         s_snapshot.last_error_message = event.snapshot.last_error_message;
         s_pending_recording_id.clear();
+        s_pending_is_journal = false;
     }
     NotifyLocked();
 }

@@ -83,6 +83,13 @@ struct TagOption {
 
 using EventHandler = void (*)(const Event& event, void* context);
 
+// Where a take kept for the private journal goes instead of the archive (set by the app).
+// save_clip stores the take and fills `id`; save_transcript attaches the transcript.
+struct JournalSink {
+    bool (*save_clip)(const recording_service::RecordedClip& clip, std::string* id) = nullptr;
+    bool (*save_transcript)(const std::string& id, const std::string& text) = nullptr;
+};
+
 esp_err_t Init();
 void SetEventHandler(EventHandler handler, void* context);
 
@@ -97,6 +104,10 @@ bool HandlePowerPressDown(const Context& context);
 bool HandlePowerLongPressStart(const Context& context);
 bool HandlePowerPressUp(const Context& context);
 bool SubmitTagSelection(int selected_index);
+void SetJournalSink(const JournalSink& sink);
+// Answer to the journal's keep / throw-away menu (instead of SubmitTagSelection): a kept take
+// goes to the JournalSink and its transcript too, never to the archive.
+bool SubmitJournalSelection(bool keep);
 // Re-run transcription on an already-archived recording (e.g. an audio-only idea). Reuses the
 // live transcription pipeline: on success the transcript is saved to SD and the usual toasts
 // fire. Returns false if it can't start (busy, clip unreadable, provider not ready).

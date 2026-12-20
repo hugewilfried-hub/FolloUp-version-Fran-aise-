@@ -71,6 +71,45 @@ Le bas de l'écran rappelle les boutons utilisables à chaque étape. Beaucoup d
 - Les packs **protégés** achetés sur une boutique officielle ne sont pas lisibles. Seuls les packs au format STUdio ouvert fonctionnent, par exemple ceux que vous créez vous-même avec STUdio.
 - Pendant la lecture, la carte ne se met pas en veille. En pause, elle peut s'endormir selon le délai choisi dans Réglages.
 
+## 🔒 Journal intime
+
+Un journal secret, protégé par un code à 4 chiffres. Les notes s'enregistrent à la voix, comme les notes normales, mais restent cachées et chiffrées.
+
+### Ce qu'il faut savoir
+
+- Un bouton **« Journal intime »** sur l'accueil ouvre le journal.
+- Les notes du journal n'apparaissent **jamais** dans Notes, Tâches ou Idées.
+- Elles sont **chiffrées** (AES-256) dans le dossier `Journal` de la carte SD : sur un ordinateur, ces fichiers sont illisibles. Seule la FolloUp, avec le bon code, peut les lire.
+- Comme les notes normales, chaque note est **transcrite par Gemini** : le son est envoyé à Google pour la transcription, puis le texte est chiffré sur la carte.
+- Le journal se **verrouille tout seul** quand vous le quittez, quand l'écran se met en veille ou quand vous verrouillez la carte (PWR). Il faut alors retaper le code.
+
+### Choisir le code (première fois)
+
+1. Ouvrez « Journal intime ».
+2. **Bascule haut / bas** : change le chiffre de la case encadrée.
+3. **FN** : valide le chiffre et passe à la case suivante. **BOOT** efface le dernier chiffre.
+4. Après les 4 chiffres, tapez le même code une deuxième fois pour le confirmer.
+
+Ensuite, le même écran demande le code à chaque ouverture. Après **5 codes faux**, il faut attendre 1 minute.
+
+### Utiliser le journal
+
+| Commande | Action |
+| --- | --- |
+| BOOT, maintenu | Enregistrer une note. À la fin : « Garder dans le journal » ou « Jeter » |
+| Bascule haut / bas | Choisir une note ; tourner les pages d'une note |
+| FN, appui court | Lire la note choisie |
+| FN, appui long | Menu de la note : Écouter, Supprimer, Fermer |
+| Bascule bas, maintenue | Revenir de la note à la liste |
+
+### Changer le code
+
+Dans **Réglages**, bouton **« Code journal »** (à côté de « Guide ») : tapez le code actuel, puis le nouveau code deux fois. Les notes déjà écrites restent lisibles avec le nouveau code.
+
+### Code oublié
+
+Sur l'écran du code, **FN appui long** → « Tout effacer et choisir un code ». **Toutes les notes du journal sont supprimées** : sans le code, personne ne peut les relire, même pas vous. Ensuite, choisissez un nouveau code.
+
 ## Autres nouveautés
 
 - **Sélection multiple** dans Notes (notes et idées) et Tâches : dans le menu d'un élément, « Sélectionner plusieurs », puis FN pour cocher et appui long sur FN pour marquer terminées, convertir en tâches ou supprimer (avec confirmation).
@@ -79,18 +118,19 @@ Le bas de l'écran rappelle les boutons utilisables à chaque étape. Beaucoup d
 - **Délai de mise en veille réglable** dans Réglages : 1, 3, 5, 10 ou 30 minutes, ou jamais.
 - **Réveil par mouvement** au choix dans Réglages (éteint par défaut : seuls les boutons réveillent la carte).
 - **Barre de progression des tâches** plus grande sur l'accueil.
+- **Journal intime** : voir la section plus haut.
 
 ## Commandes de cette version
 
 | Commande | Action |
 | --- | --- |
-| Bascule haut / bas | Déplacer la sélection ; tourner les pages dans un livre ; choisir dans une histoire |
+| Bascule haut / bas | Déplacer la sélection ; tourner les pages dans un livre ; choisir dans une histoire ; changer un chiffre du code du journal |
 | Bascule haut, maintenue | Volume dans une histoire |
 | Bascule bas, maintenue | Sortir d'une liste, d'une sélection, d'un livre ou d'une histoire |
 | Bascule centre (FN), appui court | Valider |
 | FN, appui long | Menu d'un livre, actions sur la sélection ; pause dans une histoire |
 | BOOT, appui court | **Retour** (ferme le menu, sort de la liste, sinon accueil ; « maison » dans une histoire) ; réveille la carte |
-| BOOT, maintenu | Enregistrer : l'enregistrement s'arrête au relâchement |
+| BOOT, maintenu | Enregistrer : l'enregistrement s'arrête au relâchement (dans le journal intime, la note reste secrète) |
 | PWR, appui court | Verrouiller ou déverrouiller l'écran |
 | PWR, maintenu ~1 s | Menu Alimentation : redémarrer, éteindre |
 | PWR, maintenu 6 s | Coupure matérielle |

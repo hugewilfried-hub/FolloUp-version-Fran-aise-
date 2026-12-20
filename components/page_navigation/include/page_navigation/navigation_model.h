@@ -57,6 +57,7 @@ enum class NavigationItemRole : uint8_t {
     kSettingsVolumeRow,
     kSettingsSleepDelayRow,
     kSettingsMotionWakeToggle,
+    kSettingsJournalCodeButton,
     kWifiPageNetworkList,
     kWifiPagePasswordInput,
     kWifiPagePasswordVisibilityButton,

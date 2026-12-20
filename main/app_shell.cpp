@@ -37,6 +37,7 @@
 #include "power_menu_runtime.h"
 #include "reader_page_runtime.h"
 #include "story_page_runtime.h"
+#include "journal_page_runtime.h"
 #include "sleep_preferences.h"
 #include "sound_preferences.h"
 #include "settings_page_runtime.h"
@@ -79,6 +80,7 @@ std::string s_last_recording_session_feedback_status = {};
 
 std::mutex s_summary_feedback_mutex;
 bool s_summary_feedback_seen = false;
+bool s_journal_tag_modal = false;  // the open recording menu is the journal one
 uint32_t s_last_summary_feedback_generation = 0;
 
 void PlayFeedback(feedback_service::FeedbackEvent event)
@@ -285,6 +287,25 @@ esp_err_t ShowReaderScreen(display_service::RefreshMode refresh_mode)
                                              "show_reader_screen");
 }
 
+esp_err_t ShowJournalScreen(display_service::RefreshMode refresh_mode)
+{
+    SyncStatusBarState("show_journal_screen");
+    page_input_runtime::ResetFocusForScreen(display_service::ScreenId::kJournal);
+    footer_runtime::SetLayoutState(FooterLayoutForScreen(display_service::ScreenId::kJournal));
+    footer_runtime::SetProjectionState(
+        page_input_runtime::BuildFooterProjectionForScreen(display_service::ScreenId::kJournal));
+    const esp_err_t footer_err = footer_runtime::UpdateDisplayState();
+    if (footer_err != ESP_OK && footer_err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(kTag, "Footer sync before journal screen failed: %s", esp_err_to_name(footer_err));
+    }
+    const esp_err_t page_err = journal_page_runtime::UpdateDisplayState();
+    if (page_err != ESP_OK && page_err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(kTag, "Journal page sync before show failed: %s", esp_err_to_name(page_err));
+    }
+    return display_service::SetCurrentScreen(display_service::ScreenId::kJournal, refresh_mode,
+                                             "show_journal_screen");
+}
+
 esp_err_t ShowStoriesScreen(display_service::RefreshMode refresh_mode)
 {
     SyncStatusBarState("show_stories_screen");
@@ -451,6 +472,18 @@ void ShowOnboardingFromSettingsIfRequested()
     const esp_err_t err = ShowOnboardingScreen(display_service::RefreshMode::kFull);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
         ESP_LOGW(kTag, "Manual onboarding launch failed: %s", esp_err_to_name(err));
+    }
+}
+
+// Settings "Code journal": show the journal on its change-code screen, out of input dispatch.
+void ShowJournalChangeCodeIfRequested()
+{
+    if (!journal_page_runtime::ConsumePendingChangeCode()) {
+        return;
+    }
+    const esp_err_t err = ShowJournalScreen(display_service::RefreshMode::kFull);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(kTag, "Journal change-code screen failed: %s", esp_err_to_name(err));
     }
 }
 
@@ -666,6 +699,9 @@ app_interaction::InputResult HandleFooterActivate(footer_runtime::FooterFocusIte
     result.consumed = true;
 
     ESP_LOGI(kTag, "Footer activate: item=%d", static_cast<int>(item));
+    if (display_service::GetCurrentScreen() == display_service::ScreenId::kJournal) {
+        journal_page_runtime::LockNow();
+    }
 
     esp_err_t err = ESP_OK;
     switch (item) {
@@ -751,6 +787,13 @@ bool HandleDashboardMenuItem(int menu_index, void*)
         const esp_err_t err = ShowStoriesScreen(display_service::RefreshMode::kFull);
         if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
             ESP_LOGW(kTag, "Show stories screen failed: %s", esp_err_to_name(err));
+        }
+        return true;
+    }
+    if (menu_index == static_cast<int>(epaper_ui::DashboardMenuItem::kJournal)) {
+        const esp_err_t err = ShowJournalScreen(display_service::RefreshMode::kFull);
+        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+            ESP_LOGW(kTag, "Show journal screen failed: %s", esp_err_to_name(err));
         }
         return true;
     }
@@ -854,6 +897,17 @@ epaper_ui::SelectModalState BuildRecordingTagSelectModalState()
     return state;
 }
 
+epaper_ui::SelectModalState BuildJournalTagSelectModalState()
+{
+    epaper_ui::SelectModalState state = {};
+    state.visible = true;
+    state.title_text = "Journal intime";
+    state.selected_index = 0;
+    state.items.push_back({.label_text = "Garder dans le journal"});
+    state.items.push_back({.label_text = "Jeter"});
+    return state;
+}
+
 epaper_ui::ToastState BuildToast(const char* text, EmbeddedIconId icon)
 {
     epaper_ui::ToastState state = {};
@@ -946,8 +1000,11 @@ void HandleRecordingSessionEvent(const recording_session_service::Event& event, 
     switch (event.snapshot.phase) {
         case recording_session_service::Phase::kAwaitingTagSelection: {
             time_page_runtime::ClearPendingSelectModal();
-            const esp_err_t err =
-                overlay_runtime::ShowSelectModal(BuildRecordingTagSelectModalState());
+            // Recorded in the unlocked journal: it goes to the journal (or is thrown away).
+            s_journal_tag_modal = journal_page_runtime::WantsRecordings();
+            const esp_err_t err = overlay_runtime::ShowSelectModal(
+                s_journal_tag_modal ? BuildJournalTagSelectModalState()
+                                    : BuildRecordingTagSelectModalState());
             FlushOverlayFeedback();
             if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
                 ESP_LOGW(kTag, "Show recording select modal failed: %s", esp_err_to_name(err));
@@ -1301,7 +1358,13 @@ bool DispatchSelectModalSelection(int selected_index, bool allow_tag_fallback)
     if (power_selection == power_menu_runtime::Selection::kHandled) {
         return true;  // sleep / restart are scheduled by the power menu itself
     }
+    if (allow_tag_fallback && s_journal_tag_modal) {
+        s_journal_tag_modal = false;
+        (void)recording_session_service::SubmitJournalSelection(selected_index == 0);
+        return true;
+    }
     if (reader_page_runtime::HandleMenuSelection(selected_index) ||
+        journal_page_runtime::HandleMenuSelection(selected_index) ||
         notes_page_runtime::HandleItemActionSelection(selected_index) ||
         todos_page_runtime::HandleItemActionSelection(selected_index) ||
         follow_up_page_runtime::HandleItemActionSelection(selected_index) ||
@@ -1484,6 +1547,7 @@ void HandleDispatchedButtonEvent(const button_service::ButtonEventInfo& event)
         HandleDetailsBackIfRequested();
         HandleOnboardingDismissIfRequested();
         ShowOnboardingFromSettingsIfRequested();
+        ShowJournalChangeCodeIfRequested();
         FlushOverlayFeedback();
         return;
     }
@@ -1551,7 +1615,10 @@ void HandlePowerKeyPress(power_key_runtime::Press press, void*)
     (void)overlay_runtime::DismissSelectModal();
     power_menu_runtime::ForgetMenu();
     reader_page_runtime::ForgetMenu();
+    journal_page_runtime::ForgetMenu();
     (void)overlay_runtime::DismissKeyboard();
+    // The lock screen hides the journal: lock it too.
+    journal_page_runtime::LockNow();
 
     const bool was_active = lock_screen_runtime::IsActive();
     const esp_err_t err = lock_screen_runtime::Toggle();
@@ -1852,6 +1919,8 @@ void InitImuService()
 void InitDeviceSleepRuntime()
 {
     device_sleep_runtime::SetShutdownPendingProvider(IsShutdownPending, nullptr);
+    device_sleep_runtime::SetBeforeDisplaySleepListener(&journal_page_runtime::LockNow);
+    journal_page_runtime::Init();
 
     device_sleep_runtime::AutoSleepSettings settings = {};
     settings.enabled = true;

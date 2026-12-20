@@ -25,6 +25,7 @@ enum class SettingsPageItemId : uint8_t {
     kVolumeRow,
     kSleepDelayRow,
     kMotionWakeToggle,
+    kJournalCodeButton,
 };
 
 // A settings row showing a level as a row of bars (e.g. speaker volume).
@@ -57,6 +58,7 @@ struct SettingsPageState {
     ButtonState enable_otg_button = {};
     ButtonState format_sd_button = {};
     ButtonState manual_onboarding_button = {};
+    ButtonState journal_code_button = {};
 };
 
 UiRect SettingsPageItemBounds(int portrait_width,

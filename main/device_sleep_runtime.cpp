@@ -192,6 +192,8 @@ device_sleep_service::BlockerReason GetAutoSleepBlocker(void*)
     return device_sleep_service::BlockerReason::kNone;
 }
 
+void (*s_before_display_sleep)() = nullptr;
+
 void HandleAutoSleepEvent(const device_sleep_service::Event& event, void*)
 {
     if (s_auto_sleep_event_queue == nullptr) {
@@ -493,6 +495,9 @@ void ProcessAutoSleepEvent(const device_sleep_service::Event& event)
     esp_err_t err = ESP_OK;
     switch (event.action) {
         case device_sleep_service::Action::kEnterDisplaySleep:
+            if (s_before_display_sleep != nullptr) {
+                s_before_display_sleep();
+            }
             status_bar_runtime::SetSleepIndicatorVisible(true);
             err = status_bar_runtime::UpdateDisplayStateAndRefreshNow(
                 display_service::RefreshMode::kPartial);
@@ -882,6 +887,11 @@ bool ConsumeWakeOnlyPowerButtonEvent(const button_service::ButtonEventInfo& even
     ESP_LOGI(kTag, "Consumed wake-only POWER_OK event=%s",
              ButtonEventName(event.event));
     return true;
+}
+
+void SetBeforeDisplaySleepListener(void (*listener)())
+{
+    s_before_display_sleep = listener;
 }
 
 }  // namespace device_sleep_runtime

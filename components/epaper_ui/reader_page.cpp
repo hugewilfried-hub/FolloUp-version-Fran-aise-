@@ -292,6 +292,73 @@ void DrawStoryView(uint8_t* framebuffer,
     }
 }
 
+// Code entry: title, the digit boxes, then the message (help or error) under them.
+void DrawPinView(uint8_t* framebuffer,
+                 int raw_width,
+                 int raw_height,
+                 int portrait_width,
+                 int portrait_height,
+                 const ReaderPageState& state)
+{
+    const int title_y = StatusBarHeight() + design::spacing::k16;
+    DrawTypographyText(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
+                       kLibrarySideInset, title_y, state.title_text, kLibraryTitleRole,
+                       design::color::kBlack);
+
+    constexpr int kBoxWidth = 76;
+    constexpr int kBoxHeight = 96;
+    constexpr int kBoxGap = 20;
+    constexpr auto kDigitRole = design::TypographyRole::kDisplay;
+    const int count = static_cast<int>(state.pin_slots.size());
+    const int total = count * kBoxWidth + std::max(0, count - 1) * kBoxGap;
+    int x = (portrait_width - total) / 2;
+    const int box_y = title_y + LineHeight(kLibraryTitleRole) + 72;
+    for (int i = 0; i < count; ++i) {
+        const int slot = state.pin_slots[static_cast<size_t>(i)];
+        const bool focused = i == state.pin_focus;
+        const UiRect box = {x, box_y, kBoxWidth, kBoxHeight};
+        DrawRoundedPortraitBorder(framebuffer, raw_width, raw_height, portrait_width,
+                                  portrait_height, box, 12, focused ? 5 : 2,
+                                  design::color::kBlack);
+        if (slot == -2) {
+            // Typed digit, hidden: a filled dot.
+            constexpr int kDot = 22;
+            FillRoundedPortraitRect(framebuffer, raw_width, raw_height, portrait_width,
+                                    portrait_height,
+                                    {x + (kBoxWidth - kDot) / 2, box_y + (kBoxHeight - kDot) / 2,
+                                     kDot, kDot},
+                                    kDot / 2, design::color::kBlack);
+        } else if (slot >= 0 && slot <= 9) {
+            const std::string digit(1, static_cast<char>('0' + slot));
+            DrawTypographyText(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
+                               x + (kBoxWidth - MeasureText(kDigitRole, digit)) / 2,
+                               box_y + (kBoxHeight - LineHeight(kDigitRole)) / 2, digit,
+                               kDigitRole, design::color::kBlack);
+        }
+        x += kBoxWidth + kBoxGap;
+    }
+
+    const int width = portrait_width - 2 * kLibrarySideInset;
+    int y = box_y + kBoxHeight + 48;
+    const int line_height = LineHeight(kMessageRole) + kLineGap;
+    size_t start = 0;
+    while (start <= state.message_text.size() && !state.message_text.empty()) {
+        size_t end = state.message_text.find('\n', start);
+        if (end == std::string::npos) {
+            end = state.message_text.size();
+        }
+        for (const std::string& line :
+             WrapTextToWidth(kMessageRole, state.message_text.substr(start, end - start), width)) {
+            DrawTypographyText(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
+                               (portrait_width - MeasureText(kMessageRole, line)) / 2, y, line,
+                               kMessageRole, design::color::kBlack);
+            y += line_height;
+        }
+        y += kLineGap * 2;
+        start = end + 1;
+    }
+}
+
 }  // namespace
 
 int ReaderLibraryVisibleRows(int portrait_width, int portrait_height)
@@ -322,6 +389,13 @@ void DrawReaderPage(uint8_t* framebuffer,
                      design::color::kWhite);
     DrawStatusBar(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
                   status_bar_state);
+
+    if (state.mode == ReaderPageMode::kPin) {
+        DrawPinView(framebuffer, raw_width, raw_height, portrait_width, portrait_height, state);
+        DrawGlobalFooter(framebuffer, raw_width, raw_height, portrait_width, portrait_height,
+                         footer_state);
+        return;
+    }
 
     if (state.mode == ReaderPageMode::kStory) {
         DrawStoryView(framebuffer, raw_width, raw_height, portrait_width, portrait_height, state);

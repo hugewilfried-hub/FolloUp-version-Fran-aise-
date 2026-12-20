@@ -19,6 +19,9 @@ struct AutoSleepSettings {
 };
 
 void SetShutdownPendingProvider(ShutdownPendingProvider provider, void* context);
+// Called just before the display goes to sleep (and before the screen is redrawn with the
+// sleep indicator), e.g. so the private journal locks and shows its code screen instead.
+void SetBeforeDisplaySleepListener(void (*listener)());
 esp_err_t StartAutoSleep(const AutoSleepSettings& settings);
 // Light-sleep delay matching an idle delay chosen in Settings (0 = never sleeps).
 uint32_t LightSleepDelayFor(uint32_t sleep_delay_seconds);

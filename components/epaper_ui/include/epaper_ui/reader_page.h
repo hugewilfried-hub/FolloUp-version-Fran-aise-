@@ -58,6 +58,7 @@ enum class ReaderPageMode : uint8_t {
     kLibrary = 0,  // list of books (with the global footer)
     kReading,      // a page of a book, full screen
     kStory,        // story box: a story's picture and its controls, full screen
+    kPin,          // code entry: title, message and 4 digit boxes, with the footer
 };
 
 // Black-and-white picture (1 = black), rows packed MSB first.
@@ -95,6 +96,11 @@ struct ReaderPageState {
     // Story (book_label = story title, page_label = status such as "Pause")
     std::shared_ptr<const ReaderPicture> picture = {};
     std::string story_hint = {};
+
+    // Code entry (title_text, message_text): one slot per digit, -1 = empty, -2 = typed but
+    // hidden, 0..9 = the digit being chosen. pin_focus = the slot being chosen.
+    std::vector<int> pin_slots = {};
+    int pin_focus = -1;
 
     bool operator==(const ReaderPageState& other) const = default;
 };

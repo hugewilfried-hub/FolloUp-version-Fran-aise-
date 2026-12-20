@@ -26,6 +26,7 @@ enum class ActivateIntent : uint8_t {
     kEnableOtg,
     kShowFormatSdModal,
     kShowOnboarding,
+    kChangeJournalCode,
 };
 
 struct ActivateResult {
@@ -52,6 +53,7 @@ struct ActivateCallbacks {
     std::function<void()> enable_otg;
     std::function<void()> show_format_sd_modal;
     std::function<void()> show_onboarding;
+    std::function<void()> change_journal_code;
 };
 
 ActivateResult HandlePrimaryActivate(const SettingsPageCoordinator& coordinator);
