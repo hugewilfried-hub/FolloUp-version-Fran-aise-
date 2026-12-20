@@ -49,6 +49,10 @@ bool IsPlaying();
 void PressHome();
 // Long FN press while playing: pause / resume. Returns false when not applicable.
 bool TogglePause();
+// UP / DOWN click while playing: the story's wheel (choose among the options).
+void TurnWheel(int delta);
+// Holding UP while playing: next volume level (1..5, wrapping), saved. False when not playing.
+bool CycleVolume();
 
 }  // namespace story_page_runtime
 

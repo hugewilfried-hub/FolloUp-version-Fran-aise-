@@ -40,6 +40,10 @@ esp_err_t PlayClip(const recording_service::RecordedClipPtr& clip);
 esp_err_t PlayMediaFile(const char* path, const std::function<bool()>& cancelled,
                         bool* stopped_early);
 
+// Software gain applied by PlayMediaFile (1.0 = as recorded). Above 1.0 a limiter keeps
+// the peaks from clipping harshly. Takes effect immediately, even mid-file.
+void SetMediaGain(float gain);
+
 // Pauses / resumes the file being played by PlayMediaFile (it keeps its place).
 void SetPaused(bool paused);
 bool IsPaused();

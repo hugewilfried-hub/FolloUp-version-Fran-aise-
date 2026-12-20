@@ -19,7 +19,9 @@
 #include "page_navigation/navigation_model.h"
 #include "page_navigation/page_focus_projection.h"
 #include "page_navigation/roving_focus.h"
+#include "nvs.h"
 #include "playback_service.h"
+#include "sound_preferences.h"
 #include "story_service.h"
 #include "ui_refresh_runtime.h"
 
@@ -42,6 +44,14 @@ constexpr auto kLibraryRowRole = design::TypographyRole::kLabelMediumBold;
 constexpr int kLibraryRowPadding = 2 * design::menu_item::kHorizontalPadding;
 constexpr int kBadgeReserve = 120;
 
+// Story volume: 5 levels, applied as a software gain while the speaker runs at full codec
+// volume. Level 4 is the recording as is; level 5 boosts it (with a limiter).
+constexpr const char* kNvsNamespace = "story";
+constexpr const char* kVolumeKey = "volume";
+constexpr int kVolumeLevels = 5;
+constexpr int kDefaultVolumeLevel = 4;
+constexpr float kGainForLevel[kVolumeLevels + 1] = {0.0f, 0.25f, 0.4f, 0.6f, 1.0f, 1.8f};
+
 enum class Mode : uint8_t {
     kLibrary,
     kOpening,  // unzipping / reading story.json (worker running)
@@ -58,6 +68,9 @@ int s_window_first = 0;
 Mode s_mode = Mode::kLibrary;
 std::string s_message;
 std::atomic<bool> s_open_active{false};
+int s_volume_level = 0;  // 0 = not read from NVS yet
+bool s_show_volume = false;  // "Volume n/5" until the next step
+int VolumeLevelLocked();
 
 // Open story
 story_service::StoryPack s_pack;
@@ -227,6 +240,7 @@ std::string HintsForStageLocked(const story_service::StoryStage& stage)
         s_pack.actions[static_cast<size_t>(s_action)].options.size() > 1) {
         add("HAUT / BAS : choisir");
     }
+    add("HAUT maintenu : volume");
     if (stage.ok_enabled && stage.ok.action >= 0) {
         add("FN : valider");
     }
@@ -249,7 +263,10 @@ epaper_ui::ReaderPageState BuildPlayingStateLocked()
     if (s_stage >= 0 && s_stage < static_cast<int>(s_pack.stages.size())) {
         state.story_hint = HintsForStageLocked(s_pack.stages[static_cast<size_t>(s_stage)]);
     }
-    if (playback_service::IsPaused()) {
+    if (s_show_volume) {
+        state.page_label = "Volume " + std::to_string(VolumeLevelLocked()) + " / " +
+                           std::to_string(kVolumeLevels);
+    } else if (playback_service::IsPaused()) {
         state.page_label = "En pause";
     } else if (s_stage_loading) {
         state.page_label = "…";
@@ -290,6 +307,7 @@ void NotifyPlayer()
 // Asks the player to show `stage` (cuts the current sound).
 void GoToStageLocked(int stage)
 {
+    s_show_volume = false;
     s_pending_stage = stage;
     s_generation.fetch_add(1, std::memory_order_acq_rel);
     playback_service::SetPaused(false);
@@ -317,9 +335,49 @@ bool FollowTransitionLocked(const story_service::StoryTransition& transition)
     return true;
 }
 
+int VolumeLevelLocked()
+{
+    if (s_volume_level == 0) {
+        s_volume_level = kDefaultVolumeLevel;
+        nvs_handle_t handle = 0;
+        if (nvs_open(kNvsNamespace, NVS_READONLY, &handle) == ESP_OK) {
+            uint8_t value = 0;
+            if (nvs_get_u8(handle, kVolumeKey, &value) == ESP_OK) {
+                s_volume_level = std::clamp(static_cast<int>(value), 1, kVolumeLevels);
+            }
+            nvs_close(handle);
+        }
+    }
+    return s_volume_level;
+}
+
+void SaveVolumeLevel(int level)
+{
+    nvs_handle_t handle = 0;
+    if (nvs_open(kNvsNamespace, NVS_READWRITE, &handle) == ESP_OK) {
+        (void)nvs_set_u8(handle, kVolumeKey, static_cast<uint8_t>(level));
+        (void)nvs_commit(handle);
+        nvs_close(handle);
+    }
+}
+
+// Speaker at full codec volume + the story's own gain while a story is open.
+void ApplyStoryVolumeLocked(bool open)
+{
+    if (open) {
+        sound_preferences::SetFullOutputVolume(true);
+        playback_service::SetMediaGain(kGainForLevel[VolumeLevelLocked()]);
+    } else {
+        playback_service::SetMediaGain(1.0f);
+        sound_preferences::SetFullOutputVolume(false);
+    }
+}
+
 // Stops the player and goes back to the list. Caller refreshes.
 void CloseStoryLocked()
 {
+    ApplyStoryVolumeLocked(false);
+    s_show_volume = false;
     s_player_quit.store(true, std::memory_order_release);
     s_generation.fetch_add(1, std::memory_order_acq_rel);
     playback_service::SetPaused(false);
@@ -538,6 +596,8 @@ void OpenWorker(void* raw_args)
             }
             s_pack = std::move(pack);
             s_mode = Mode::kPlaying;
+            ApplyStoryVolumeLocked(true);
+            s_show_volume = false;
             s_message.clear();
             s_stage = -1;
             s_action = -1;
@@ -655,20 +715,46 @@ page_actions::FocusMoveOutcome MoveFocus(int delta)
         return outcome;
     }
 
-    // Playing: the wheel moves between the options of the current menu.
-    outcome.handled = true;
-    if (s_stage < 0 || s_action < 0) {
-        return outcome;
+    // Playing: not handled here, so UP / DOWN reach the page as clicks and long presses
+    // (TurnWheel on a click, volume on holding UP, quit on holding DOWN).
+    return outcome;
+}
+
+void TurnWheel(int delta)
+{
+    std::lock_guard<std::mutex> lock(s_mutex);
+    if (s_mode != Mode::kPlaying || s_stage < 0 || s_action < 0 || delta == 0) {
+        return;
     }
     const story_service::StoryStage& stage = s_pack.stages[static_cast<size_t>(s_stage)];
     const std::vector<int>& options = s_pack.actions[static_cast<size_t>(s_action)].options;
     if (!stage.wheel || options.size() < 2) {
-        return outcome;
+        return;
     }
     const int count = static_cast<int>(options.size());
     s_option = ((s_option + (delta > 0 ? 1 : -1)) % count + count) % count;
     GoToStageLocked(options[static_cast<size_t>(s_option)]);
-    return outcome;
+}
+
+bool CycleVolume()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        if (s_mode != Mode::kPlaying) {
+            return false;
+        }
+        int level = VolumeLevelLocked() + 1;
+        if (level > kVolumeLevels) {
+            level = 1;
+        }
+        s_volume_level = level;
+        SaveVolumeLevel(level);
+        playback_service::SetMediaGain(kGainForLevel[level]);
+        s_show_volume = true;
+        ESP_LOGI(kTag, "Story volume %d/%d", level, kVolumeLevels);
+    }
+    RequestRefresh(display_service::RefreshMode::kPartial);
+    return true;
 }
 
 ActivateResult ActivateFocusedItem()

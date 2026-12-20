@@ -1777,6 +1777,32 @@ ButtonResult HandleStoryButtonEvent(const button_service::ButtonEventInfo& event
         return result;
     }
 
+    // While a story plays, UP / DOWN act on release (MoveFocus leaves them to us), so that
+    // holding UP can mean "volume" without first turning the wheel.
+    if (story_page_runtime::IsPlaying() && (event.button == button_service::ButtonId::kUp ||
+                                            event.button == button_service::ButtonId::kDown)) {
+        const int delta = event.button == button_service::ButtonId::kUp ? -1 : 1;
+        if (event.event == button_service::ButtonEvent::kSingleClick ||
+            event.event == button_service::ButtonEvent::kDoubleClick) {
+            story_page_runtime::TurnWheel(delta);
+            result.handled = true;
+            result.interaction_result.consumed = true;
+            return result;
+        }
+        if (event.button == button_service::ButtonId::kUp &&
+            event.event == button_service::ButtonEvent::kLongPressStart) {
+            (void)story_page_runtime::CycleVolume();
+            result.handled = true;
+            result.interaction_result.consumed = true;
+            return result;
+        }
+        if (event.event != button_service::ButtonEvent::kLongPressStart) {
+            result.handled = true;
+            result.interaction_result.consumed = true;
+            return result;
+        }
+    }
+
     // Holding DOWN leaves the story for the list.
     if (event.button == button_service::ButtonId::kDown &&
         event.event == button_service::ButtonEvent::kLongPressStart) {

@@ -53,13 +53,16 @@ Vous pouvez aussi décompresser le pack sur l'ordinateur et copier le **dossier*
 
 | Bouton | Action |
 | --- | --- |
-| Bascule haut / bas | Choisir parmi les propositions (quand l'histoire offre un choix) |
+| Bascule haut / bas | Choisir parmi les propositions (quand l'histoire offre un choix), au relâchement du bouton |
+| Bascule haut, maintenue | Volume suivant : 1 à 5, puis retour à 1 (« Volume n / 5 » s'affiche, le niveau est gardé) |
 | FN, appui court | Valider le choix ou passer à la suite ; reprendre après une pause |
 | FN, appui long | Mettre en pause ou reprendre |
 | BOOT, appui court | Retour, comme le bouton « maison » d'une conteuse |
 | Bascule bas, maintenue | Quitter l'histoire et revenir à la liste |
 
 Le bas de l'écran rappelle les boutons utilisables à chaque étape. Beaucoup d'étapes s'enchaînent toutes seules à la fin du son.
+
+**Volume** : pendant une histoire, le haut-parleur passe au maximum et l'histoire règle son propre volume. Le niveau 4 (par défaut) joue le son tel qu'il est enregistré ; le niveau 5 l'amplifie, avec un limiteur qui évite la saturation. En quittant l'histoire, le volume choisi dans Réglages revient.
 
 ### Limites
 
@@ -82,6 +85,7 @@ Le bas de l'écran rappelle les boutons utilisables à chaque étape. Beaucoup d
 | Commande | Action |
 | --- | --- |
 | Bascule haut / bas | Déplacer la sélection ; tourner les pages dans un livre ; choisir dans une histoire |
+| Bascule haut, maintenue | Volume dans une histoire |
 | Bascule bas, maintenue | Sortir d'une liste, d'une sélection, d'un livre ou d'une histoire |
 | Bascule centre (FN), appui court | Valider |
 | FN, appui long | Menu d'un livre, actions sur la sélection ; pause dans une histoire |

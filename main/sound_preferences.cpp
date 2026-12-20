@@ -154,6 +154,18 @@ void SetClipPlaybackEnabled(bool enabled)
     WriteU8(kClipPlaybackKey, enabled ? 1 : 0);
 }
 
+void SetFullOutputVolume(bool full)
+{
+    if (!full) {
+        ApplyVolume();
+        return;
+    }
+    AudioCodec* codec = waveshare_board::GetAudioCodec();
+    if (codec != nullptr) {
+        codec->SetOutputVolume(100);
+    }
+}
+
 void CycleVolumeLevel()
 {
     int level = s_volume_level.load() + 1;

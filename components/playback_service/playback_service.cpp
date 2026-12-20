@@ -24,6 +24,7 @@ constexpr size_t kChunkSamples = 512;
 std::atomic<bool> s_playing{false};
 std::atomic<bool> s_stop_requested{false};
 std::atomic<bool> s_paused{false};
+std::atomic<float> s_media_gain{1.0f};
 
 // Minimal validation of a canonical 44-byte PCM WAV header. Recordings are always
 // written by this firmware (16 kHz mono 16-bit), so this only sanity-checks the
@@ -192,6 +193,36 @@ private:
 
 }  // namespace
 
+// Gain with a peak limiter: fast attack, ~0.2 s release, so a boost raises quiet speech
+// without crackling on the loud parts.
+class GainLimiter {
+public:
+    void Process(std::vector<int16_t>* samples, float gain)
+    {
+        if (gain == 1.0f && envelope_ < 1.0f) {
+            return;
+        }
+        constexpr float kCeiling = 30000.0f;
+        constexpr float kRelease = 0.9997f;
+        for (int16_t& sample : *samples) {
+            const float value = sample * gain;
+            const float level = value < 0 ? -value : value;
+            envelope_ = level > envelope_ ? level : envelope_ * kRelease;
+            float out = envelope_ > kCeiling ? value * (kCeiling / envelope_) : value;
+            out = std::clamp(out, -32768.0f, 32767.0f);
+            sample = static_cast<int16_t>(out);
+        }
+    }
+
+private:
+    float envelope_ = 0.0f;
+};
+
+void SetMediaGain(float gain)
+{
+    s_media_gain.store(std::clamp(gain, 0.0f, 4.0f), std::memory_order_relaxed);
+}
+
 void SetPaused(bool paused)
 {
     s_paused.store(paused, std::memory_order_relaxed);
@@ -256,6 +287,7 @@ esp_err_t PlayMediaFile(const char* path, const std::function<bool()>& cancelled
     std::vector<int16_t> output;
     output.reserve(4096);
     MonoResampler resampler;
+    GainLimiter limiter;
     bool info_ready = false;
     esp_err_t result = ESP_OK;
     ESP_LOGI(kTag, "Media playback started: %s", path);
@@ -310,6 +342,7 @@ esp_err_t PlayMediaFile(const char* path, const std::function<bool()>& cancelled
                 (void)esp_audio_simple_dec_get_info(decoder, &info);
                 const size_t frames = out.decoded_size / sizeof(int16_t) / std::max<uint8_t>(1, info.channel);
                 resampler.Process(reinterpret_cast<const int16_t*>(out.buffer), frames, &output);
+                limiter.Process(&output, s_media_gain.load(std::memory_order_relaxed));
                 for (size_t offset = 0; offset < output.size() && result == ESP_OK;) {
                     while (s_paused.load(std::memory_order_relaxed) && !should_stop()) {
                         vTaskDelay(pdMS_TO_TICKS(50));

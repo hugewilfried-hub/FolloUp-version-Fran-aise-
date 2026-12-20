@@ -26,6 +26,10 @@ void SetClipPlaybackEnabled(bool enabled);
 // plays a short sample at the new level.
 void CycleVolumeLevel();
 
+// Story box: while a story is open the speaker runs at full codec volume (the story has its
+// own volume, applied as a software gain); off restores the volume chosen in Settings.
+void SetFullOutputVolume(bool full);
+
 }  // namespace sound_preferences
 
 #endif  // SOUND_PREFERENCES_H_
